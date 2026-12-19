@@ -45,11 +45,16 @@ touching each other's tabs, and a session outlives the client that started it.
 | Looking at it | `screenshot` (a picture), `computed_styles` (an element's CSS and its box) |
 
 `accessibility_tree`, `screenshot` and `computed_styles` are one family, each named for what it returns: each reads something about a part of the
-page, and they name that part the same way.
+page, and they name that part the same way: with a `locator`, an object that says how to find the element
+(`type`) and what to look for (`value`).
+
+```json
+{ "locator": { "type": "role", "value": "button", "name": "Save" } }
+```
 
 | `type` | `value` | |
 |---|---|---|
-| (none) | (none) | the whole page: its body for `accessibility_tree` and `computed_styles`, the visible window for `screenshot` (`fullPage` for all of it) |
+| (no `locator`) | | the whole page: its body for `accessibility_tree` and `computed_styles`, the visible window for `screenshot` (`fullPage` for all of it) |
 | `selector` | a CSS selector | `.card`, `#save`, `main form` |
 | `text` | the element's text | `Show 2 more` |
 | `role` | an ARIA role | `button`, `dialog`, `heading`; add `name` for its accessible name |
@@ -63,7 +68,7 @@ and the server turns it into the match.
 It must be exactly one element: two matches is an error, not a guess.
 
 `screenshot` and `computed_styles` also take an element of the latest accessibility tree, the way the acting
-tools do: `ref` and `treeId`, in place of `type` and `value`.
+tools do: `ref` and `treeId`, in place of `locator`.
 
 Every tool publishes an input schema and an output schema, each field described. Arguments are checked
 strictly: one the tool does not have is an error, never ignored.

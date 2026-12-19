@@ -25,7 +25,7 @@ const AT = { run, tab }, ACTED = { run, tab, url };
 
 export function createServer(state) {
   const server = new McpServer({ name: 'browser-mcp', version: '0.2.0' }, {
-    instructions: 'Tools that drive one real browser. Start with session_start (or session_list, to resume): it returns a run and a tab, which every other tool takes. To act on a page: read it with accessibility_tree, which gives each element a ref and returns a treeId; pass that ref and treeId to click, fill, type, press_key or pick_files. Any action, navigation, scroll or wait makes the tree stale, so read it again before the next action. To look at a page: screenshot (a picture) and computed_styles (CSS and box); these leave the tree valid. The three reading tools read the whole page unless type and value name one element. Sessions outlive the client that started them: close only sessions and tabs you started or were asked to close. All sessions share one browser profile, so they share logins and cookies.',
+    instructions: 'Tools that drive one real browser. Start with session_start (or session_list, to resume): it returns a run and a tab, which every other tool takes. To act on a page: read it with accessibility_tree, which gives each element a ref and returns a treeId; pass that ref and treeId to click, fill, type, press_key or pick_files. Any action, navigation, scroll or wait makes the tree stale, so read it again before the next action. To look at a page: screenshot (a picture) and computed_styles (CSS and box); these leave the tree valid. The three reading tools read the whole page unless locator names one element. Sessions outlive the client that started them: close only sessions and tabs you started or were asked to close. All sessions share one browser profile, so they share logins and cookies.',
   });
   // tool(name, { description, input, output, readOnly }, handler): a tool whose arguments are checked strictly — an
   // argument it does not have is an error, never ignored — and whose result is the object its output describes.
@@ -98,18 +98,20 @@ export function createServer(state) {
   // An element of the latest tree is named apart from these, by ref and treeId, as the acting tools name it.
   const TYPES = ['selector', 'text', 'role', 'section'];
   const TARGET = {
-    type: z.enum(TYPES).optional().describe('How value names the one element to read. Give type and value together, or neither to read the whole page.\n- selector: value is a CSS selector, e.g. ".card", "#save", "main form".\n- text: value is the element\u2019s own text, e.g. "Show 2 more".\n- role: value is an ARIA role, e.g. "button", "dialog", "heading"; add name (its label or text) when several elements have the role.\n- section: value is the text of a heading, e.g. "Details"; the element is the block that heading is the title of, the heading included (its section, article or region, or the heading with what sits under it up to the next heading).'),
-    value: z.string().min(1).optional().describe('What type says it is. For type text and section it is matched against the whole text, case-sensitive: "Save" does not match "Save draft". To match otherwise write a regular expression between slashes, with flags after if needed: "/^Save/", "/save/i". Must match exactly one element; more or none is an error.'),
-    name: z.string().min(1).optional().describe('Only with type role: the element\u2019s accessible name (a button\u2019s label, a dialog\u2019s title), e.g. type "role", value "button", name "Save". Matched whole, or as a regular expression between slashes, like value.'),
-    level: z.number().int().min(1).max(6).optional().describe('Only with type section: the heading\u2019s level, 1 to 6, when two headings have the same text.'),
+    locator: z.strictObject({
+      type: z.enum(TYPES).describe('How value names the element.\n- selector: value is a CSS selector, e.g. ".card", "#save", "main form".\n- text: value is the element\u2019s own text, e.g. "Show 2 more".\n- role: value is an ARIA role, e.g. "button", "dialog", "heading"; add name (its label or text) when several elements have the role.\n- section: value is the text of a heading, e.g. "Details"; the element is the block that heading is the title of, the heading included (its section, article or region, or the heading with what sits under it up to the next heading).'),
+      value: z.string().min(1).describe('What type says it is. For type text and section it is matched against the whole text, case-sensitive: "Save" does not match "Save draft". To match otherwise write a regular expression between slashes, with flags after if needed: "/^Save/", "/save/i". Must match exactly one element; more or none is an error.'),
+      name: z.string().min(1).optional().describe('Only with type role: the element\u2019s accessible name (a button\u2019s label, a dialog\u2019s title), e.g. type "role", value "button", name "Save". Matched whole, or as a regular expression between slashes, like value.'),
+      level: z.number().int().min(1).max(6).optional().describe('Only with type section: the heading\u2019s level, 1 to 6, when two headings have the same text.'),
+    }).optional().describe('The one element to read, in place of the whole page: how to find it (type) and what to look for (value). E.g. {"type": "role", "value": "button", "name": "Save"}, {"type": "section", "value": "Details"}, {"type": "selector", "value": ".card"}. Leave it out to read the whole page.'),
   };
   const TARGET_OR_REF = {
     ...TARGET,
-    ref: refId.optional().describe('In place of type and value: an element\u2019s ref in the latest accessibility tree of this tab, e.g. e12. Give treeId with it.'),
+    ref: refId.optional().describe('In place of locator: an element\u2019s ref in the latest accessibility tree of this tab, e.g. e12. Give treeId with it.'),
     treeId: identifier.optional().describe('Only with ref: the treeId that accessibility_tree returned with it.'),
   };
-  const of = z.string().describe('What was read: "type: value", "ref: <ref>", or the default it fell back to.');
-  const named = input => input.ref ? `ref: ${input.ref}` : input.type ? `${input.type}: ${input.value}` : null;
+  const of = z.string().describe('What was read: the locator as "type: value", "ref: <ref>", or the default it fell back to.');
+  const named = input => input.ref ? `ref: ${input.ref}` : input.locator ? `${input.locator.type}: ${input.locator.value}` : null;
   // matcher(text): a string written /pattern/flags as that regular expression; any other string as itself, matched whole.
   const matcher = text => {
     const written = /^\/(.+)\/([dgimsuvy]*)$/s.exec(text);
@@ -118,12 +120,11 @@ export function createServer(state) {
   };
   // withTarget(input, page, work): work(locator) on the element the input names, or work(null) when it names none.
   const withTarget = async (input, page, work) => {
-    const { type, value, name, level, treeId, ref } = input;
-    if (!type !== !value) throw new Error('type and value go together: give both to name an element, or neither.');
-    if (name !== undefined && type !== 'role') throw new Error('name narrows a role: it needs type role.');
-    if (level !== undefined && type !== 'section') throw new Error('level narrows a section: it needs type section.');
+    const { treeId, ref } = input, { type, value, name, level } = input.locator ?? {};
+    if (name !== undefined && type !== 'role') throw new Error('name narrows a role: it needs a locator of type role.');
+    if (level !== undefined && type !== 'section') throw new Error('level narrows a section: it needs a locator of type section.');
     if (!ref !== !treeId) throw new Error('ref and treeId go together: give both to name an element of the latest accessibility tree.');
-    if (ref && type) throw new Error('Name the element one way: by type and value, or by ref and treeId.');
+    if (ref && type) throw new Error('Name the element one way: by locator, or by ref and treeId.');
     if (ref) return work(await state.ref(input.run, input.tab, treeId, ref));
     if (!type) return work(null);
     if (type === 'selector') return work(page.locator(value));
@@ -157,7 +158,7 @@ export function createServer(state) {
     return locator;
   };
   tool('accessibility_tree', {
-    description: 'Read what is on the page: its accessibility tree as YAML — each element\u2019s role, name and text, nested as on the page, with a [ref=…] on each. This is how to find out what a page contains and to get the refs the acting tools need. Reads the whole page, or with type and value only one element and what is inside it, which is shorter. Replaces the tab\u2019s previous tree: refs from before are no longer valid.',
+    description: 'Read what is on the page: its accessibility tree as YAML — each element\u2019s role, name and text, nested as on the page, with a [ref=…] on each. This is how to find out what a page contains and to get the refs the acting tools need. Reads the whole page, or with locator only one element and what is inside it, which is shorter. Replaces the tab\u2019s previous tree: refs from before are no longer valid.',
     input: { ...TAB, ...TARGET }, readOnly: true,
     output: { ...AT, treeId: identifier.describe('This tree\u2019s ID. Pass it, with a ref from yaml, to the acting tools.'), yaml: z.string().describe('The tree. A line reads: role "name" [ref=e12]: text.') },
   }, input => state.withTab(input.run, input.tab, page => withTarget(input, page, target => state.snapshot(input.run, input.tab, target ?? page.locator('body')))));
@@ -258,7 +259,7 @@ export function createServer(state) {
   // Both name what they look at as accessibility_tree does, or by a ref of the latest tree, and leave that tree valid.
   const size = z.object({ width: z.number().int(), height: z.number().int() });
   tool('screenshot', {
-    description: 'Take a picture (PNG) of how the page looks: the visible window by default, the whole scrollable page with fullPage, or one element — named by type and value, or by ref and treeId. Use it to check appearance: layout, spacing, colour, what is cut off. To find out what a page contains or to get refs, accessibility_tree is cheaper. Leaves the tree valid.',
+    description: 'Take a picture (PNG) of how the page looks: the visible window by default, the whole scrollable page with fullPage, or one element — named by locator, or by ref and treeId. Use it to check appearance: layout, spacing, colour, what is cut off. To find out what a page contains or to get refs, accessibility_tree is cheaper. Leaves the tree valid.',
     input: { ...TAB, ...TARGET_OR_REF, fullPage: z.boolean().default(false).describe('True for the whole page, also what is scrolled out of view. Can be very tall. Not with an element.') },
     readOnly: true, content: png => [{ type: 'image', data: png.toString('base64'), mimeType: 'image/png' }],
     output: { ...ACTED, of: of, picture: size.describe('The picture\u2019s size in pixels.'), window: size.describe('The browser window\u2019s size in CSS pixels.'), bytes: z.number().int().describe('The PNG\u2019s size in bytes.') },
@@ -269,7 +270,7 @@ export function createServer(state) {
     return { extra: png, result: { run: input.run, tab: input.tab, url: page.url(), of: named(input) ?? (input.fullPage ? 'page' : 'window'), picture: { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }, window, bytes: png.length } };
   })));
   tool('computed_styles', {
-    description: 'Read the CSS the browser computed for one element, and where its box is: the values actually in effect, after every stylesheet. Use it to check exact sizes, spacing, fonts and colours, or to compare two elements. Reads the page body, or the element named by type and value, or by ref and treeId. Leaves the tree valid.',
+    description: 'Read the CSS the browser computed for one element, and where its box is: the values actually in effect, after every stylesheet. Use it to check exact sizes, spacing, fonts and colours, or to compare two elements. Reads the page body, or the element named by locator, or by ref and treeId. Leaves the tree valid.',
     input: { ...TAB, ...TARGET_OR_REF, properties: z.array(z.string().min(1).max(60)).min(1).max(60).optional().describe('The CSS properties to read, e.g. ["font-size", "padding-left"]. Default: ' + STYLES.join(', ') + '.') },
     readOnly: true,
     output: { ...AT, of, box: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).describe('The element\u2019s border box in the window, in CSS pixels, rounded.'), styles: z.record(z.string(), z.string()).describe('Each property and its computed value, e.g. "font-size": "14px". Empty for a property that does not exist.') },

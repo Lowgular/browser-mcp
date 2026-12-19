@@ -40,7 +40,7 @@ test('screenshot and computed_styles: the window, one element, and what names it
     assert.deepEqual(whole.structuredContent.window, { width: 1280, height: 720 });   // the viewport the service was given
 
     // one element, by selector: the picture is the element's box
-    const heading = await ok('screenshot', { ...at, type: 'selector', value: 'h1' });
+    const heading = await ok('screenshot', { ...at, locator: { type: 'selector', value: 'h1' } });
     assert(size(png(heading)).height < size(png(whole)).height);
     assert.equal(heading.structuredContent.of, 'selector: h1');
 
@@ -52,34 +52,34 @@ test('screenshot and computed_styles: the window, one element, and what names it
     await ok('click', { ...at, treeId: tree.treeId, ref });
 
     // the computed CSS and the box, by default and narrowed
-    const styles = (await ok('computed_styles', { ...at, type: 'selector', value: 'h1' })).structuredContent;
+    const styles = (await ok('computed_styles', { ...at, locator: { type: 'selector', value: 'h1' } })).structuredContent;
     assert.equal(styles.styles['font-size'], '32px');
     assert.equal(styles.styles.color, 'rgb(255, 0, 0)');
     assert.deepEqual({ x: styles.box.x, y: styles.box.y }, { x: 20, y: 10 });
-    const narrowed = (await ok('computed_styles', { ...at, type: 'selector', value: 'h1', properties: ['margin-left'] })).structuredContent;
+    const narrowed = (await ok('computed_styles', { ...at, locator: { type: 'selector', value: 'h1' }, properties: ['margin-left'] })).structuredContent;
     assert.deepEqual(narrowed.styles, { 'margin-left': '20px' });
 
     // the same element named the other ways accessibility_tree names one: by role, and as the section under a heading
-    assert.deepEqual(size(png(await ok('screenshot', { ...at, type: 'role', value: 'button', name: '/^sav/i' }))), { width: 120, height: 40 });
-    assert.deepEqual(size(png(await ok('screenshot', { ...at, type: 'section', value: 'Details' }))), { width: 310, height: 100 });
-    assert.equal((await ok('computed_styles', { ...at, type: 'role', value: 'heading', name: 'Heading', properties: ['font-size'] })).structuredContent.styles['font-size'], '32px');
-    assert.equal((await ok('computed_styles', { ...at, type: 'section', value: '/^Det/', properties: ['padding-left'] })).structuredContent.styles['padding-left'], '5px');
+    assert.deepEqual(size(png(await ok('screenshot', { ...at, locator: { type: 'role', value: 'button', name: '/^sav/i' } }))), { width: 120, height: 40 });
+    assert.deepEqual(size(png(await ok('screenshot', { ...at, locator: { type: 'section', value: 'Details' } }))), { width: 310, height: 100 });
+    assert.equal((await ok('computed_styles', { ...at, locator: { type: 'role', value: 'heading', name: 'Heading' }, properties: ['font-size'] })).structuredContent.styles['font-size'], '32px');
+    assert.equal((await ok('computed_styles', { ...at, locator: { type: 'section', value: '/^Det/' }, properties: ['padding-left'] })).structuredContent.styles['padding-left'], '5px');
     // named no way: computed_styles reads the body, as accessibility_tree does
     const body = (await ok('computed_styles', { ...at, properties: ['margin-top'] })).structuredContent;
     assert.deepEqual([body.of, body.styles['margin-top']], ['body', '0px']);
     // accessibility_tree takes the same names
-    assert.match((await ok('accessibility_tree', { ...at, type: 'text', value: 'Cancel' })).structuredContent.yaml, /Cancel/);
-    assert.match((await ok('accessibility_tree', { ...at, type: 'section', value: 'Details' })).structuredContent.yaml, /Text/);
+    assert.match((await ok('accessibility_tree', { ...at, locator: { type: 'text', value: 'Cancel' } })).structuredContent.yaml, /Cancel/);
+    assert.match((await ok('accessibility_tree', { ...at, locator: { type: 'section', value: 'Details' } })).structuredContent.yaml, /Text/);
 
     // an element has to be one element, and has to be named one way
-    assert((await call('screenshot', { ...at, type: 'selector', value: 'button' })).isError);
-    assert((await call('screenshot', { ...at, type: 'role', value: 'button' })).isError);          // two buttons
-    assert((await call('screenshot', { ...at, type: 'text', value: 'Sav' })).isError);             // a text is matched whole
-    assert((await call('screenshot', { ...at, type: 'role' })).isError);                           // a type without its value
-    assert((await call('computed_styles', { ...at, type: 'text', value: 'Save', name: 'Save' })).isError);   // a name without a role
+    assert((await call('screenshot', { ...at, locator: { type: 'selector', value: 'button' } })).isError);
+    assert((await call('screenshot', { ...at, locator: { type: 'role', value: 'button' } })).isError);          // two buttons
+    assert((await call('screenshot', { ...at, locator: { type: 'text', value: 'Sav' } })).isError);             // a text is matched whole
+    assert((await call('screenshot', { ...at, locator: { type: 'role' } })).isError);                           // a type without its value
+    assert((await call('computed_styles', { ...at, locator: { type: 'text', value: 'Save', name: 'Save' } })).isError);   // a name without a role
     assert((await call('screenshot', { ...at, ref })).isError);                              // a ref without its tree
     assert((await call('screenshot', { ...at, selector: 'h1' })).isError);                       // an argument the tool does not have
-    assert((await call('screenshot', { ...at, type: 'selector', value: 'h1', fullPage: true })).isError);
+    assert((await call('screenshot', { ...at, locator: { type: 'selector', value: 'h1' }, fullPage: true })).isError);
   } finally {
     await client?.close().catch(() => {});
     await service?.close().catch(() => {});
