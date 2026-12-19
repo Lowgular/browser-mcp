@@ -47,7 +47,7 @@ test('screenshot and computed_styles: the window, one element, and what names it
     // one element, by a ref of the latest accessibility tree, which the picture leaves valid
     const tree = (await ok('accessibility_tree', at)).structuredContent;
     const ref = tree.yaml.match(/button "Save" \[ref=([^\]]+)\]/)[1];
-    const save = await ok('screenshot', { ...at, type: 'ref', value: ref, treeId: tree.treeId });
+    const save = await ok('screenshot', { ...at, ref, treeId: tree.treeId });
     assert.deepEqual(size(png(save)), { width: 120, height: 40 });
     await ok('click', { ...at, treeId: tree.treeId, ref });
 
@@ -77,7 +77,9 @@ test('screenshot and computed_styles: the window, one element, and what names it
     assert((await call('screenshot', { ...at, type: 'text', value: 'Sav' })).isError);             // a text is matched whole
     assert((await call('screenshot', { ...at, type: 'role' })).isError);                           // a type without its value
     assert((await call('computed_styles', { ...at, type: 'text', value: 'Save', name: 'Save' })).isError);   // a name without a role
-    assert((await call('screenshot', { ...at, type: 'ref', value: ref })).isError);                // a ref without its tree
+    assert((await call('screenshot', { ...at, ref })).isError);                              // a ref without its tree
+    assert((await call('screenshot', { ...at, selector: 'h1' })).isError);                       // an argument the tool does not have
+    assert((await call('screenshot', { ...at, type: 'selector', value: 'h1', fullPage: true })).isError);
   } finally {
     await client?.close().catch(() => {});
     await service?.close().catch(() => {});

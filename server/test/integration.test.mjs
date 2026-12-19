@@ -52,6 +52,15 @@ test('shared HTTP clients: generic UI, ownership, stale refs, isolation and serv
     const a = await connect(), b = await connect();
     const list = await a.listTools();
     assert.equal(list.tools.length, 20);
+    // every tool says what it takes and what it returns, and refuses an argument it does not have
+    for (const tool of list.tools) {
+      assert(tool.description.length > 40, tool.name);
+      assert.equal(tool.inputSchema.additionalProperties, false, tool.name);
+      assert(tool.outputSchema?.properties && Object.keys(tool.outputSchema.properties).length, `${tool.name} has no output schema`);
+      for (const [where, schema] of [['input', tool.inputSchema], ['output', tool.outputSchema]]) {
+        for (const [key, property] of Object.entries(schema.properties ?? {})) assert(property.description || property.const !== undefined || key === 'sessions' || key === 'tabs', `${tool.name} ${where} ${key} is not described`);
+      }
+    }
     assert(!list.tools.some(t => /topCard|threadCapture|profile/i.test(t.name)));
     const health = `http://127.0.0.1:${service.server.address().port}/health`;
     assert.equal((await fetch(health, { headers: { Origin: 'https://example.com' } })).status, 403);

@@ -54,7 +54,6 @@ page, and they name that part the same way.
 | `text` | the element's text | `Show 2 more` |
 | `role` | an ARIA role | `button`, `dialog`, `heading`; add `name` for its accessible name |
 | `section` | the text of a heading | the block that heading is over; add `level` when two headings share the text |
-| `ref` | a ref of the latest accessibility tree | with its `treeId`; `screenshot` and `computed_styles` only |
 
 A text, a name or a heading is matched whole, as written. Written between slashes it is a regular
 expression, with flags after it if needed: `"Save"` is the element called exactly Save, `"/^Save/i"` anything
@@ -62,6 +61,12 @@ that starts with it in any case. It is the same string wherever it goes — a fi
 and the server turns it into the match.
 
 It must be exactly one element: two matches is an error, not a guess.
+
+`screenshot` and `computed_styles` also take an element of the latest accessibility tree, the way the acting
+tools do: `ref` and `treeId`, in place of `type` and `value`.
+
+Every tool publishes an input schema and an output schema, each field described. Arguments are checked
+strictly: one the tool does not have is an error, never ignored.
 
 An action invalidates the tree it used: the agent reads the page again before acting again, so it never
 clicks what is no longer there. `screenshot` and `computed_styles` leave the tree valid.
