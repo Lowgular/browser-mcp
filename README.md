@@ -39,7 +39,7 @@ touching each other's tabs, and a session outlives the client that started it.
 | | |
 |---|---|
 | Sessions and tabs | `session_start`, `session_list`, `session_close`, `tab_open`, `tab_list`, `tab_close`, `page_info` |
-| Going somewhere | `navigate`, `wait_for_navigation`, `wait_for_text`, `scroll` |
+| Going somewhere | `navigate`, `wait_for_navigation`, `wait_for_element`, `scroll` |
 | Reading the page | `accessibility_tree` (what is there: roles, names and text as YAML, with a ref per element) |
 | Acting on it | `click`, `double_click`, `fill`, `type`, `press_key`, `pick_files` — on a ref of the latest accessibility tree |
 | Looking at it | `screenshot` (a picture), `computed_styles` (an element's CSS and its box) |
@@ -68,7 +68,10 @@ and the server turns it into the match.
 It must be exactly one element: two matches is an error, not a guess.
 
 `screenshot` and `computed_styles` also take an element of the latest accessibility tree, the way the acting
-tools do: `ref` and `treeId`, in place of `locator`.
+tools do: `ref` and `treeId`, in place of `locator`. `wait_for_element` takes a `locator` too.
+
+A tool that does something to a tab — click, fill, navigate, wait — returns only where the tab is afterward
+(`run`, `tab`, `url`); to see what it did, read the page again.
 
 Every tool publishes an input schema and an output schema, each field described. Arguments are checked
 strictly: one the tool does not have is an error, never ignored.

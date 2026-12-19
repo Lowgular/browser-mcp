@@ -21,11 +21,12 @@ const seconds = z.number().int().min(1).max(60).default(15).describe('How long t
 const run = identifier.describe('The session.'), tab = identifier.describe('The tab.');
 const url = z.string().describe('The tab\u2019s address now.');
 const title = z.string().describe('The page\u2019s title now.');
+// ACTED: what every tool that does something to a tab returns — where the tab is afterward, nothing about the action.
 const AT = { run, tab }, ACTED = { run, tab, url };
 
 export function createServer(state) {
   const server = new McpServer({ name: 'browser-mcp', version: '0.2.0' }, {
-    instructions: 'Tools that drive one real browser. Start with session_start (or session_list, to resume): it returns a run and a tab, which every other tool takes. To act on a page: read it with accessibility_tree, which gives each element a ref and returns a treeId; pass that ref and treeId to click, fill, type, press_key or pick_files. Any action, navigation, scroll or wait makes the tree stale, so read it again before the next action. To look at a page: screenshot (a picture) and computed_styles (CSS and box); these leave the tree valid. The three reading tools read the whole page unless locator names one element. Sessions outlive the client that started them: close only sessions and tabs you started or were asked to close. All sessions share one browser profile, so they share logins and cookies.',
+    instructions: 'Tools that drive one real browser. Start with session_start (or session_list, to resume): it returns a run and a tab, which every other tool takes. Acting tools return only where the tab is afterward. To act on a page: read it with accessibility_tree, which gives each element a ref and returns a treeId; pass that ref and treeId to click, fill, type, press_key or pick_files. Any action, navigation, scroll or wait makes the tree stale, so read it again before the next action. To look at a page: screenshot (a picture) and computed_styles (CSS and box); these leave the tree valid. The three reading tools read the whole page unless locator names one element. Sessions outlive the client that started them: close only sessions and tabs you started or were asked to close. All sessions share one browser profile, so they share logins and cookies.',
   });
   // tool(name, { description, input, output, readOnly }, handler): a tool whose arguments are checked strictly — an
   // argument it does not have is an error, never ignored — and whose result is the object its output describes.
@@ -118,20 +119,25 @@ export function createServer(state) {
     if (!written) return text;
     try { return new RegExp(written[1], written[2]); } catch (error) { throw new Error(`${text} is not a valid regular expression: ${error.message}`); }
   };
-  // withTarget(input, page, work): work(locator) on the element the input names, or work(null) when it names none.
-  const withTarget = async (input, page, work) => {
-    const { treeId, ref } = input, { type, value, name, level } = input.locator ?? {};
+  // find(page, locator): the Playwright locator of what a locator names; for a section, of its heading.
+  const find = (page, { type, value, name, level }) => {
     if (name !== undefined && type !== 'role') throw new Error('name narrows a role: it needs a locator of type role.');
     if (level !== undefined && type !== 'section') throw new Error('level narrows a section: it needs a locator of type section.');
+    if (type === 'selector') return page.locator(value);
+    if (type === 'text') return page.getByText(matcher(value), { exact: true });
+    if (type === 'role') return page.getByRole(value, name === undefined ? {} : { name: matcher(name), exact: true });
+    return page.getByRole('heading', { name: matcher(value), exact: true, ...(level ? { level } : {}) });
+  };
+  // withTarget(input, page, work): work(locator) on the element the input names, or work(null) when it names none.
+  const withTarget = async (input, page, work) => {
+    const { treeId, ref } = input, { type } = input.locator ?? {};
     if (!ref !== !treeId) throw new Error('ref and treeId go together: give both to name an element of the latest accessibility tree.');
     if (ref && type) throw new Error('Name the element one way: by locator, or by ref and treeId.');
     if (ref) return work(await state.ref(input.run, input.tab, treeId, ref));
     if (!type) return work(null);
-    if (type === 'selector') return work(page.locator(value));
-    if (type === 'text') return work(page.getByText(matcher(value), { exact: true }));
-    if (type === 'role') return work(page.getByRole(value, name === undefined ? {} : { name: matcher(name), exact: true }));
+    if (type !== 'section') return work(find(page, input.locator));
     // section: the heading, then the block it heads
-    const target = page.getByRole('heading', { name: matcher(value), exact: true, ...(level ? { level } : {}) });
+    const target = find(page, input.locator);
     if (await target.count() !== 1) throw new Error(`Expected exactly one heading; ${await target.count()} matched. Give its level, or read the page first.`);
     const marker = 'data-browser-mcp-' + randomBytes(8).toString('hex');
     await target.evaluate((h, marker) => {
@@ -174,26 +180,26 @@ export function createServer(state) {
   const STALE = ' Makes the tree stale, also when it fails: read the accessibility tree again before the next action, and before retrying; take the ref from the new tree, as an element\'s ref can change.';
   tool('click', {
     description: 'Click an element.' + STALE,
-    input: REF, output: { ...ACTED, clicked: refId.describe('The ref that was clicked.') },
-  }, input => act('click', input, async target => { await target.click({ timeout: 15000 }); return { clicked: input.ref }; }));
+    input: REF, output: ACTED,
+  }, input => act('click', input, async target => { await target.click({ timeout: 15000 }); }));
   tool('double_click', {
     description: 'Double-click an element, e.g. a row or a file, to open it.' + STALE,
-    input: REF, output: { ...ACTED, doubleClicked: refId.describe('The ref that was double-clicked.') },
-  }, input => act('double_click', input, async target => { await target.dblclick({ timeout: 15000 }); return { doubleClicked: input.ref }; }));
+    input: REF, output: ACTED,
+  }, input => act('double_click', input, async target => { await target.dblclick({ timeout: 15000 }); }));
   tool('fill', {
     description: 'Set the contents of a text field, replacing what was there. To add to what is there, or when the page must see each key press (autocomplete, a slash command), use type.' + STALE,
     input: { ...REF, text: z.string().max(100000).describe('The new contents. Empty clears the field.') },
-    output: { ...ACTED, filled: refId.describe('The ref that was filled.') },
-  }, input => act('fill', input, async target => { await target.fill(input.text, { timeout: 15000 }); return { filled: input.ref }; }));
+    output: ACTED,
+  }, input => act('fill', input, async target => { await target.fill(input.text, { timeout: 15000 }); }));
   tool('type', {
     description: 'Type text into a text field key by key, at its cursor, keeping what is there. To replace the contents, use fill. Does not press Enter: use press_key.' + STALE,
     input: { ...REF, text: z.string().max(10000).describe('The text to type.') },
-    output: { ...ACTED, typed: refId.describe('The ref that was typed into.') },
-  }, input => act('type', input, async target => { await target.pressSequentially(input.text, { timeout: 15000 }); return { typed: input.ref }; }));
+    output: ACTED,
+  }, input => act('type', input, async target => { await target.pressSequentially(input.text, { timeout: 15000 }); }));
   tool('pick_files', {
     description: 'Choose files for an upload. The element is the file input itself, or the button that opens the file chooser. Replaces files chosen there before.' + STALE,
     input: { ...REF, files: z.array(z.string().min(1)).min(1).max(20).describe('Absolute paths of the files, on the machine this service runs on (in Docker: inside its container).') },
-    output: { ...ACTED, picked: z.array(z.string()).describe('The names of the files chosen.') },
+    output: ACTED,
   }, async input => {
     const missing = input.files.filter(file => !path.isAbsolute(file) || !existsSync(file));
     if (missing.length) throw new Error(`No file at ${missing.join(', ')}: give absolute paths on the machine the browser service runs on.`);
@@ -203,14 +209,13 @@ export function createServer(state) {
         const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15000 }), target.click({ timeout: 15000 })]);
         await chooser.setFiles(input.files);
       }
-      return { picked: input.files.map(file => path.basename(file)) };
     });
   });
   tool('press_key', {
     description: 'Press a key or a chord with the focus on an element, e.g. Enter to submit, Escape to close.' + STALE,
     input: { ...REF, key: z.string().min(1).max(100).describe('A key name, or names joined with +: Enter, Escape, Tab, ArrowDown, a, Shift+Tab, ControlOrMeta+A.') },
-    output: { ...ACTED, pressed: z.string().describe('The key that was pressed.') },
-  }, input => act('press_key', input, async target => { await target.press(input.key, { timeout: 15000 }); return { pressed: input.key }; }));
+    output: ACTED,
+  }, input => act('press_key', input, async target => { await target.press(input.key, { timeout: 15000 }); }));
   tool('scroll', {
     description: 'Scroll down or up, to bring more of a long page or list into view or to make it load more. Scrolls the page, or with ref and treeId the scrollable area at or inside that element. Makes the tree stale: read the accessibility tree again afterward.',
     input: {
@@ -231,19 +236,14 @@ export function createServer(state) {
     }, { amount: input.amount, scoped: !!input.ref });
     return { run: input.run, tab: input.tab, ...result };
   }));
-  tool('wait_for_text', {
-    description: 'Wait until a text is visible on the page, or with gone until it no longer is. Use it after an action whose result takes time. Fails when the time runs out. Makes the tree stale: read the accessibility tree again afterward.',
-    input: {
-      ...TAB, text: z.string().min(1).describe('The text, whole and case-sensitive: the full text of an element, not part of it.'),
-      selector: z.string().optional().describe('A CSS selector of the part of the page to look in. Default: all of it.'),
-      gone: z.boolean().default(false).describe('True to wait for the text to disappear.'), seconds,
-    },
-    output: { ...AT, matched: z.literal(true) },
+  tool('wait_for_element', {
+    description: 'Wait until an element is on the page and visible, or with gone until it no longer is. Use it after an action whose result takes time: a text that appears, a dialog that closes. The element is named by locator, as the reading tools name one; when several match, the first counts. Fails when the time runs out. Makes the tree stale: read the accessibility tree again afterward.',
+    input: { ...TAB, locator: TARGET.locator.unwrap().describe('The element to wait for: how to find it (type) and what to look for (value). E.g. {"type": "text", "value": "Saved"}, {"type": "role", "value": "dialog"}. For type section it is the heading that is waited for.'), gone: z.boolean().default(false).describe('True to wait for the element to disappear.'), seconds },
+    output: ACTED,
   }, input => state.withTab(input.run, input.tab, async page => {
     state.captures.delete(input.tab);
-    const scope = input.selector ? page.locator(input.selector) : page;
-    await scope.getByText(input.text, { exact: true }).first().waitFor({ state: input.gone ? 'hidden' : 'visible', timeout: input.seconds * 1000 });
-    return { run: input.run, tab: input.tab, matched: true };
+    await find(page, input.locator).first().waitFor({ state: input.gone ? 'hidden' : 'visible', timeout: input.seconds * 1000 });
+    return { run: input.run, tab: input.tab, url: page.url() };
   }));
   tool('wait_for_navigation', {
     description: 'Wait until the tab\u2019s address contains a text, or with gone until it no longer does. Use it after an action that leads to another page. Fails when the time runs out. Makes the tree stale: read the accessibility tree again afterward.',

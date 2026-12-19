@@ -89,12 +89,12 @@ test('shared HTTP clients: generic UI, ownership, stale refs, isolation and serv
     snap = await call(a, 'accessibility_tree', { ...ids, locator: { type: 'section', value: 'Details' } });
     assert(snap.yaml.includes('Hello world'));
     await call(a, 'click', { ...ids, treeId: snap.treeId, ref: snap.yaml.match(/button "Save"[^\n]*\[ref=([^\]]+)\]/)[1] });
-    await call(a, 'wait_for_text', { ...ids, text: 'Saved' });
+    await call(a, 'wait_for_element', { ...ids, locator: { type: 'text', value: 'Saved' } });
     // A double-click reaches the page as one: the fixture's output counts dblclick events.
     await call(a, 'navigate', { ...ids, url: url + '?dbl=1' });
     snap = await call(a, 'accessibility_tree', ids);
     await call(a, 'double_click', { ...ids, treeId: snap.treeId, ref: snap.yaml.match(/button "Save"[^\n]*\[ref=([^\]]+)\]/)[1] });
-    await call(a, 'wait_for_text', { ...ids, text: 'Opened' });
+    await call(a, 'wait_for_element', { ...ids, locator: { type: 'text', value: 'Opened' } });
     await call(a, 'scroll', { ...ids, amount: 500 });
     const extra = await call(b, 'tab_open', { run: first.run, url });
     assert.equal((await call(a, 'tab_list', { run: first.run })).tabs.length, 2);
@@ -116,11 +116,10 @@ test('shared HTTP clients: generic UI, ownership, stale refs, isolation and serv
     await fs.writeFile(upload, 'one'); await fs.writeFile(other, 'two');
     snap = await call(a, 'accessibility_tree', ids);
     await call(a, 'pick_files', { ...ids, treeId: snap.treeId, ref: snap.yaml.match(/"Direct"[^\n]*\[ref=([^\]]+)\]/)[1], files: [upload] });
-    await call(a, 'wait_for_text', { ...ids, text: 'upload.txt' });
+    await call(a, 'wait_for_element', { ...ids, locator: { type: 'text', value: 'upload.txt' } });
     snap = await call(a, 'accessibility_tree', ids);
     const picked = await call(a, 'pick_files', { ...ids, treeId: snap.treeId, ref: snap.yaml.match(/button "Browse"[^\n]*\[ref=([^\]]+)\]/)[1], files: [upload, other] });
-    assert.deepEqual(picked.picked, ['upload.txt', 'second.txt']);
-    await call(a, 'wait_for_text', { ...ids, text: 'via button: upload.txt,second.txt' });
+    await call(a, 'wait_for_element', { ...ids, locator: { type: 'text', value: 'via button: upload.txt,second.txt' } });
     snap = await call(a, 'accessibility_tree', ids);
     const nowhere = await a.callTool({ name: 'pick_files', arguments: { ...ids, treeId: snap.treeId, ref: snap.yaml.match(/button "Browse"[^\n]*\[ref=([^\]]+)\]/)[1], files: ['relative.txt'] } });
     assert(nowhere.isError && nowhere.content[0].text.includes('No file at relative.txt'), JSON.stringify(nowhere));
