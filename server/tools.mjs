@@ -98,7 +98,7 @@ export function createServer(state) {
   // An element of the latest tree is named apart from these, by ref and treeId, as the acting tools name it.
   const TYPES = ['selector', 'text', 'role', 'section'];
   const TARGET = {
-    type: z.enum(TYPES).optional().describe('How value names the one element to read. Give type and value together, or neither to read the whole page.\n- selector: value is a CSS selector, e.g. ".card", "#save", "main form".\n- text: value is the element\u2019s own text, e.g. "Show 2 more".\n- role: value is an ARIA role, e.g. "button", "dialog", "heading"; add name when several elements have the role.\n- section: value is the text of a heading, e.g. "Details"; the element is the block that heading is the title of (its section, article or region, or what sits under it up to the next heading).'),
+    type: z.enum(TYPES).optional().describe('How value names the one element to read. Give type and value together, or neither to read the whole page.\n- selector: value is a CSS selector, e.g. ".card", "#save", "main form".\n- text: value is the element\u2019s own text, e.g. "Show 2 more".\n- role: value is an ARIA role, e.g. "button", "dialog", "heading"; add name (its label or text) when several elements have the role.\n- section: value is the text of a heading, e.g. "Details"; the element is the block that heading is the title of, the heading included (its section, article or region, or the heading with what sits under it up to the next heading).'),
     value: z.string().min(1).optional().describe('What type says it is. For type text and section it is matched against the whole text, case-sensitive: "Save" does not match "Save draft". To match otherwise write a regular expression between slashes, with flags after if needed: "/^Save/", "/save/i". Must match exactly one element; more or none is an error.'),
     name: z.string().min(1).optional().describe('Only with type role: the element\u2019s accessible name (a button\u2019s label, a dialog\u2019s title), e.g. type "role", value "button", name "Save". Matched whole, or as a regular expression between slashes, like value.'),
     level: z.number().int().min(1).max(6).optional().describe('Only with type section: the heading\u2019s level, 1 to 6, when two headings have the same text.'),
@@ -170,7 +170,7 @@ export function createServer(state) {
     await state.tag(input.run, page);
     return { run: input.run, tab: input.tab, url: page.url(), ...result };
   });
-  const STALE = ' Makes the tree stale, also when it fails: read the accessibility tree again before the next action, and before retrying.';
+  const STALE = ' Makes the tree stale, also when it fails: read the accessibility tree again before the next action, and before retrying; take the ref from the new tree, as an element\'s ref can change.';
   tool('click', {
     description: 'Click an element.' + STALE,
     input: REF, output: { ...ACTED, clicked: refId.describe('The ref that was clicked.') },
