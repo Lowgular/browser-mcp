@@ -13,7 +13,7 @@ const REF = { ...TAB, captureId: identifier.describe('ID of the latest capture o
 const timeout = z.number().int().min(1).max(60).default(15);
 
 export function createServer(state) {
-  const server = new McpServer({ name: 'dev-browser', version: '0.1.0' }, {
+  const server = new McpServer({ name: 'browser-mcp', version: '0.2.0' }, {
     instructions: 'Generic browser tools. Start a session or resume a listed run; every page operation names its run and tab. Capture the page or a section, then use its refs and captureId. A newer capture or action invalidates old refs. Sessions outlive clients. Close only sessions/tabs you own or were asked to close. All sessions share the browser login profile; run IDs separate tabs, not cookies or permissions.',
   });
   const tool = (name, description, inputSchema, handler, readOnly = false) => {

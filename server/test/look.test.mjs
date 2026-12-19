@@ -12,7 +12,7 @@ import { serve } from '../server.mjs';
 // The tools for looking at a page: a picture of it, and the CSS the browser computed for an element.
 const executablePath = process.env.BROWSER_MCP_TEST_CHROME;
 test('screenshot and computed_styles: the window, one element, and what names it', { skip: !executablePath, timeout: 90000 }, async () => {
-  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'dev-browser-test-'));
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'browser-mcp-test-'));
   const fixture = createServer((req, res) => res.end('<!doctype html><title>Look</title><style>body{margin:0}h1{font-size:32px;color:rgb(255,0,0);margin:10px 20px}button{width:120px;height:40px}</style><main><h1>Heading</h1><button>Save</button><button>Cancel</button></main>'));
   let context, service, client;
   try {

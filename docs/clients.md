@@ -1,12 +1,12 @@
 # Connecting an agent
 
-dev-browser is an MCP server over Streamable HTTP at `http://127.0.0.1:9333/mcp`. Any client that speaks
+browser-mcp is an MCP server over Streamable HTTP at `http://127.0.0.1:9333/mcp`. Any client that speaks
 MCP over HTTP can use it; there is nothing to install on the client's side.
 
 **Claude Code**
 
 ```sh
-claude mcp add --transport http dev-browser http://127.0.0.1:9333/mcp
+claude mcp add --transport http browser-mcp http://127.0.0.1:9333/mcp
 ```
 
 or, for everyone who opens the project, a `.mcp.json` in its root:
@@ -14,7 +14,7 @@ or, for everyone who opens the project, a `.mcp.json` in its root:
 ```json
 {
   "mcpServers": {
-    "dev-browser": { "type": "http", "url": "http://127.0.0.1:9333/mcp" }
+    "browser-mcp": { "type": "http", "url": "http://127.0.0.1:9333/mcp" }
   }
 }
 ```

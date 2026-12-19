@@ -1,7 +1,7 @@
-# dev-browser
+# browser-mcp
 
-A browser for coding agents, as an MCP server. An agent that builds a UI should be able to look at it:
-open the page, click through it, take a picture, read the CSS the browser computed. dev-browser gives it
+A browser for agents, as an MCP server. An agent that builds a UI should be able to look at it:
+open the page, click through it, take a picture, read the CSS the browser computed. browser-mcp gives it
 that over [MCP](https://modelcontextprotocol.io), on any browser that speaks the Chrome DevTools Protocol —
 a Chromium in Docker, the Chrome on your machine, or a cloud browser.
 
@@ -9,7 +9,7 @@ The server holds no browser. It attaches to one by its address, so the same tool
 in a laptop session, in a CI job and in an eval's container.
 
 ```
-your agent ──MCP──▶ dev-browser ──CDP──▶ a browser ──▶ the app you are building
+your agent ──MCP──▶ browser-mcp ──CDP──▶ a browser ──▶ the app you are building
 ```
 
 ## Start
@@ -18,14 +18,14 @@ With Docker, nothing else installed — a browser and the tools:
 
 ```sh
 docker compose up -d
-curl localhost:9333/health          # {"service":"dev-browser", "browser":"http://127.0.0.1:9222", …}
+curl localhost:9333/health          # {"service":"browser-mcp", "browser":"http://127.0.0.1:9222", …}
 ```
 
 Watch the browser at http://localhost:3023. Point your agent at `http://127.0.0.1:9333/mcp`
 ([docs/clients.md](docs/clients.md)); for Claude Code:
 
 ```sh
-claude mcp add --transport http dev-browser http://127.0.0.1:9333/mcp
+claude mcp add --transport http browser-mcp http://127.0.0.1:9333/mcp
 ```
 
 On your own Chrome, without Docker: [docs/local-chrome.md](docs/local-chrome.md). In an eval or beside
@@ -65,9 +65,8 @@ gives the names the server itself reads, which is what you set when you run its 
 | `BROWSER_MCP_HOOKS_ON_CONNECT`, `…_BEFORE_NAVIGATION`, `…_AFTER_NAVIGATION`, `…_AFTER_ACTION` | | a module run at that point: how a setup puts itself around the tools without changing them |
 | `STEEL_API_KEY`, `STEEL_SESSION_TIMEOUT`, `BROWSER_MCP_PROFILE` | | with a session API: the account's key, a session's life in ms, a profile to start from |
 
-The variables keep the name the server had when it was `browser-mcp`, inside
-[linkedin-agent](https://github.com/Lowgular/linkedin-agent), so a setup built on that one moves here by
-changing the image.
+The server began inside [linkedin-agent](https://github.com/Lowgular/linkedin-agent), under this name and
+with these variables, so a setup built on that one moves here by changing the image's tag.
 
 ## Safe by default
 

@@ -28,7 +28,7 @@ The browser opens what its container can reach.
 
 ## The image alone
 
-`ghcr.io/lowgular/dev-browser` is the server, without a browser. In a compose file of your own:
+`ghcr.io/lowgular/browser-mcp` is the server, without a browser. In a compose file of your own:
 
 ```yaml
 services:
@@ -37,8 +37,8 @@ services:
     shm_size: 1gb
     environment:
       CHROME_CLI: --remote-debugging-port=9222 --remote-allow-origins=*
-  dev-browser:
-    image: ghcr.io/lowgular/dev-browser:0.1.0
+  browser-mcp:
+    image: ghcr.io/lowgular/browser-mcp:0.2.0
     network_mode: "service:browser"          # the browser's CDP on loopback
     environment:
       BROWSER_MCP_CDP: http://127.0.0.1:9222

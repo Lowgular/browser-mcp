@@ -1,4 +1,4 @@
-# compose.yaml — dev-browser with a browser of its own, for any machine with Docker: nothing on the host.
+# compose.yaml — browser-mcp with a browser of its own, for any machine with Docker: nothing on the host.
 #
 #   docker compose up -d        the browser (its screen at http://localhost:3023) and the tools
 #   curl localhost:9333/health  says which browser the tools are on
@@ -11,7 +11,7 @@
 # What the browser can open: anything the browser's container can reach. A site on your machine is
 # http://host.docker.internal:<port>; a site in another compose project is reached by joining its network
 # (docs/docker.md).
-name: dev-browser
+name: browser-mcp
 services:
   browser:
     # linuxserver.io's Chromium (github.com/linuxserver/docker-chromium): a real, headed Chromium on a desktop
@@ -41,9 +41,9 @@ services:
       timeout: 3s
       retries: 60
       start_period: 10s
-  dev-browser:
+  browser-mcp:
     build: ./server
-    image: ghcr.io/lowgular/dev-browser:0.1.0
+    image: ghcr.io/lowgular/browser-mcp:0.2.0
     network_mode: "service:browser"
     depends_on:
       browser:
@@ -58,11 +58,11 @@ services:
       BROWSER_MCP_MAP_HOSTS: ${BROWSER_MAP_HOSTS:-}
       STEEL_API_KEY: ${STEEL_API_KEY:-}
     volumes:
-      - dev-browser-state:/opt/dev-browser/.runtime
+      - browser-mcp-state:/opt/browser-mcp/.runtime
 configs:
   browser-autostart:
     file: ./browser-autostart.sh
 volumes:
   browser-profile:
-    name: dev-browser-profile-${BROWSER_PROFILE:-default}
-  dev-browser-state:
+    name: browser-mcp-profile-${BROWSER_PROFILE:-default}
+  browser-mcp-state:

@@ -12,19 +12,19 @@ macOS:
 
 ```sh
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-  --remote-debugging-port=9222 --user-data-dir="$HOME/.dev-browser-chrome"
+  --remote-debugging-port=9222 --user-data-dir="$HOME/.browser-mcp-chrome"
 ```
 
 Linux:
 
 ```sh
-google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.dev-browser-chrome"
+google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.browser-mcp-chrome"
 ```
 
 Windows (PowerShell):
 
 ```powershell
-& "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="$env:USERPROFILE\.dev-browser-chrome"
+& "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --user-data-dir="$env:USERPROFILE\.browser-mcp-chrome"
 ```
 
 Check that it answers: `curl http://127.0.0.1:9222/json/version`.
@@ -43,7 +43,7 @@ or, with Docker for the server only (the browser stays on your machine):
 ```sh
 docker run --rm -p 127.0.0.1:9333:9333 \
   -e BROWSER_MCP_HOST=0.0.0.0 -e BROWSER_MCP_CDP=http://host.docker.internal:9222 \
-  ghcr.io/lowgular/dev-browser:0.1.0
+  ghcr.io/lowgular/browser-mcp:0.2.0
 ```
 
 Chrome accepts CDP only when it is asked by IP or as `localhost`; if the container's request is refused,

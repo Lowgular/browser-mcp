@@ -26,7 +26,7 @@ export async function serve({ port = 9333, host = '127.0.0.1', cdp, stateFile = 
     const hosts = new Set([`127.0.0.1:${server.address().port}`, `localhost:${server.address().port}`]);
     if (!hosts.has(host) || req.headers.origin) { res.writeHead(403).end('Local MCP clients only'); return; }
     if (req.url === '/health' && req.method === 'GET') {
-      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ service: 'dev-browser', version: '0.1.0', browser: shown(cdp), sessions: Object.keys(state.sessions).length })); return;
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ service: 'browser-mcp', version: '0.2.0', browser: shown(cdp), sessions: Object.keys(state.sessions).length })); return;
     }
     if (req.url !== '/mcp') { res.writeHead(404).end(); return; }
     if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
@@ -53,7 +53,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     steel: { key: env.STEEL_API_KEY, timeout: Number(env.STEEL_SESSION_TIMEOUT ?? 900000), profile: env.BROWSER_MCP_PROFILE },
     viewport: (m => m ? { width: Number(m[1]), height: Number(m[2]) } : null)(/^(\d{2,5})x(\d{2,5})$/.exec(env.BROWSER_MCP_VIEWPORT ?? '')),
     hostMap: Object.fromEntries((env.BROWSER_MCP_MAP_HOSTS ?? '').split(',').map(e => e.trim()).filter(Boolean).map(e => [e.slice(0, e.indexOf('=')), e.slice(e.indexOf('=') + 1)])) });
-  console.log(`dev-browser listening at http://127.0.0.1:${service.server.address().port}/mcp, on the browser at ${service.browser}`);
+  console.log(`browser-mcp listening at http://127.0.0.1:${service.server.address().port}/mcp, on the browser at ${service.browser}`);
   let stopping = false;
   const stop = async () => { if (stopping) return; stopping = true; await service.close(); process.exit(0); };
   process.on('SIGTERM', stop); process.on('SIGINT', stop);

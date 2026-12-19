@@ -1,6 +1,6 @@
 # Browsers and providers
 
-dev-browser's tools are written once, against Playwright attached over CDP. A provider is whatever gives
+browser-mcp's tools are written once, against Playwright attached over CDP. A provider is whatever gives
 that CDP endpoint.
 
 ## Today
