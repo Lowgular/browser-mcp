@@ -13,7 +13,7 @@ import { serve } from '../server.mjs';
 const executablePath = process.env.BROWSER_MCP_TEST_CHROME;
 test('screenshot and computed_styles: the window, one element, and what names it', { skip: !executablePath, timeout: 90000 }, async () => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'browser-mcp-test-'));
-  const fixture = createServer((req, res) => res.end('<!doctype html><title>Look</title><style>body{margin:0}h1{font-size:32px;color:rgb(255,0,0);margin:10px 20px}button{width:120px;height:40px}</style><main><h1>Heading</h1><button>Save</button><button>Cancel</button></main>'));
+  const fixture = createServer((req, res) => res.end('<!doctype html><title>Look</title><style>body{margin:0}h1{font-size:32px;color:rgb(255,0,0);margin:10px 20px}button{width:120px;height:40px}section{width:300px;height:90px;padding:5px}</style><main><h1>Heading</h1><button>Save</button><button>Cancel</button><section><h2>Details</h2><p>Text</p></section></main>'));
   let context, service, client;
   try {
     await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
@@ -59,9 +59,23 @@ test('screenshot and computed_styles: the window, one element, and what names it
     const narrowed = (await ok('computed_styles', { ...at, selector: 'h1', properties: ['margin-left'] })).structuredContent;
     assert.deepEqual(narrowed.styles, { 'margin-left': '20px' });
 
+    // the same element named the other ways capture names one: by role, and as the section under a heading
+    assert.deepEqual(size(png(await ok('screenshot', { ...at, role: 'button', name: '^Save$' }))), { width: 120, height: 40 });
+    assert.deepEqual(size(png(await ok('screenshot', { ...at, heading: 'Details' }))), { width: 310, height: 100 });
+    assert.equal((await ok('computed_styles', { ...at, role: 'heading', name: '^Heading$', properties: ['font-size'] })).structuredContent.styles['font-size'], '32px');
+    assert.equal((await ok('computed_styles', { ...at, heading: 'Details', properties: ['padding-left'] })).structuredContent.styles['padding-left'], '5px');
+    // named no way: computed_styles reads the body, as capture does
+    const body = (await ok('computed_styles', { ...at, properties: ['margin-top'] })).structuredContent;
+    assert.deepEqual([body.of, body.styles['margin-top']], ['body', '0px']);
+    // capture takes the same names
+    assert.match((await ok('capture', { ...at, role: 'button', name: '^Cancel$' })).structuredContent.yaml, /Cancel/);
+    assert.match((await ok('capture', { ...at, heading: 'Details' })).structuredContent.yaml, /Text/);
+
     // an element has to be one element, and has to be named one way
     assert((await call('screenshot', { ...at, selector: 'button' })).isError);
-    assert((await call('computed_styles', at)).isError);
+    assert((await call('screenshot', { ...at, role: 'button' })).isError);                       // two buttons
+    assert((await call('screenshot', { ...at, role: 'button', heading: 'Details' })).isError);   // two ways
+    assert((await call('computed_styles', { ...at, name: 'Save' })).isError);                    // a name without its role
     assert((await call('screenshot', { ...at, ref })).isError);
   } finally {
     await client?.close().catch(() => {});

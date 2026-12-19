@@ -40,9 +40,22 @@ touching each other's tabs, and a session outlives the client that started it.
 |---|---|
 | Sessions and tabs | `session_start`, `session_list`, `session_close`, `tab_open`, `tab_list`, `tab_close`, `page_info` |
 | Going somewhere | `navigate`, `wait_for_navigation`, `wait_for_text`, `scroll` |
-| Reading the page | `capture` (the accessibility tree as YAML, with a ref per element), `capture_by_role`, `capture_section` |
+| Reading the page | `capture` (the accessibility tree as YAML, with a ref per element); `capture_by_role` and `capture_section` are the same with the role or the heading required |
 | Acting on it | `click`, `double_click`, `fill`, `type`, `press_key`, `pick_files` — on a ref of the latest capture |
-| Looking at it | `screenshot` (the window, the whole page, or one element), `computed_styles` (an element's CSS and its box) |
+| Looking at it | `screenshot` (a picture), `computed_styles` (an element's CSS and its box) |
+
+`capture`, `screenshot` and `computed_styles` are one family: each reads something about a part of the
+page, and they name that part the same way.
+
+| name it by | |
+|---|---|
+| nothing | the whole page: its body for `capture` and `computed_styles`, the visible window for `screenshot` (`fullPage` for all of it) |
+| `selector` | a CSS or Playwright selector of exactly one element |
+| `role`, with `name` | an ARIA role, and a regular expression its accessible name must match: `role: "button", name: "^Save$"` |
+| `heading`, with `level` | the section under that exact heading; `selector` then says where to look for it |
+| `ref` and `captureId` | an element of the latest capture (`screenshot` and `computed_styles`) |
+
+One way at a time, and it must be exactly one element: two matches is an error, not a guess.
 
 An action invalidates the capture it used: the agent reads the page again before acting again, so it never
 clicks what is no longer there. `screenshot` and `computed_styles` leave the capture valid.

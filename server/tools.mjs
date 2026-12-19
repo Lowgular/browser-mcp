@@ -44,40 +44,71 @@ export function createServer(state) {
     await state.tag(run, page);
     return { run, tab, url: page.url(), title: await page.title() };
   }));
-  tool('capture', 'Read the accessibility UI as YAML with refs. Defaults to the whole page body; selector can scope it to one element (CSS or Playwright selector). Returns captureId required for ref actions. Replaces this tab’s previous capture.', { ...TAB, selector: z.string().min(1).default('body') }, ({ run, tab, selector }) => state.withTab(run, tab, page => state.snapshot(run, tab, page.locator(selector))), true);
+  // What a reading tool reads: one element of the page, named one way — a CSS or Playwright selector, an ARIA
+  // role (with a name), the section under a heading — or, named no way, the tool's own default. capture,
+  // screenshot and computed_styles all take it; the last two also take a ref of the latest capture.
+  const TARGET = {
+    selector: z.string().min(1).optional().describe('CSS or Playwright selector of exactly one element. With heading: where to look for the heading.'),
+    role: z.string().min(1).optional().describe('ARIA role of exactly one element, e.g. dialog, treegrid, tablist, button.'),
+    name: z.string().min(1).optional().describe('With role: a regular expression its accessible name must match, e.g. ^Save$.'),
+    heading: z.string().min(1).optional().describe('An exact accessible heading: the section it heads.'),
+    level: z.number().int().min(1).max(6).optional().describe('With heading: its level.'),
+  };
+  const BY_REF = { ref: REF.ref.optional().describe('Element ref from the latest capture; with captureId.'), captureId: identifier.optional() };
+  // withTarget(input, page, work): work(locator) on the element the input names, or work(null) when it names none.
+  const withTarget = async (input, page, work) => {
+    const { selector, role, name, heading, level, ref, captureId } = input;
+    if (!!ref !== !!captureId) throw new Error('Provide both ref and captureId to name an element by ref.');
+    if (name !== undefined && !role) throw new Error('name narrows a role: give the role too.');
+    if (level !== undefined && !heading) throw new Error('level narrows a heading: give the heading too.');
+    const ways = [ref && 'ref', role && 'role', heading && 'heading', selector && !heading && 'selector'].filter(Boolean);
+    if (ways.length > 1) throw new Error(`Name the element one way, not by ${ways.join(' and ')}.`);
+    if (ref) return work(await state.ref(input.run, input.tab, captureId, ref));
+    if (role) {
+      let pattern;
+      if (name !== undefined) {
+        try { pattern = new RegExp(name); } catch (error) { throw new Error(`name is not a valid regular expression: ${error.message}`); }
+      }
+      return work(page.getByRole(role, pattern ? { name: pattern } : {}));
+    }
+    if (heading) {
+      const scope = selector ? page.locator(selector) : page;
+      const target = scope.getByRole('heading', { name: heading, exact: true, ...(level ? { level } : {}) });
+      if (await target.count() !== 1) throw new Error('Expected exactly one heading. Scope it with selector or inspect the page first.');
+      const marker = 'data-browser-mcp-' + randomBytes(8).toString('hex');
+      await target.evaluate((h, marker) => {
+        let element = h.closest('section, article, [role=region]');
+        if (!element) {
+          element = h;
+          const level = Number(h.getAttribute('aria-level') ?? h.tagName.slice(1)) || 6;
+          while (element.parentElement && !['BODY', 'MAIN'].includes(element.parentElement.tagName)) {
+            const parent = element.parentElement;
+            const peers = [...parent.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')].filter(other => other !== h && other.getClientRects().length && Number(other.getAttribute('aria-level') ?? other.tagName.slice(1)) <= level);
+            if (peers.length) break;
+            element = parent;
+          }
+        }
+        element.setAttribute(marker, '');
+      }, marker);
+      try { return await work(page.locator(`[${marker}]`)); }
+      finally { await page.locator(`[${marker}]`).evaluateAll((els, marker) => els.forEach(el => el.removeAttribute(marker)), marker).catch(() => {}); }
+    }
+    return work(selector ? page.locator(selector) : null);
+  };
+  // one(locator): the locator, when it is exactly one element.
+  const one = async locator => {
+    const count = await locator.count();
+    if (count !== 1) throw new Error(`Expected exactly one element; ${count} matched. Name it more specifically.`);
+    return locator;
+  };
+  const snapshot = input => state.withTab(input.run, input.tab, page => withTarget(input, page, target => state.snapshot(input.run, input.tab, target ?? page.locator('body'))));
+  tool('capture', 'Read the accessibility UI as YAML with refs: of the whole page body, or of one element — by selector, by role (with name, a regular expression), or the section under a heading. Returns captureId required for ref actions. Replaces this tab’s previous capture.', { ...TAB, ...TARGET }, snapshot, true);
   tool('capture_by_role', 'Read the accessibility UI of the one element with an ARIA role, as YAML with refs, optionally narrowed by its accessible name. name is a regular expression, not a string to equal: "Save" also matches "Save draft"; for an exact name anchor it, ^Save$, and escape regex characters, ^99\\+$. Hidden elements are not matched. Fails unless exactly one element matches, saying how many did. Returns captureId required for ref actions. Replaces this tab’s previous capture.', {
     ...TAB, role: z.string().min(1).describe('ARIA role, e.g. dialog, treegrid, tablist, button.'), name: z.string().min(1).optional().describe('Regular expression the accessible name must match, e.g. ^Akcje$.'),
-  }, ({ run, tab, role, name }) => state.withTab(run, tab, page => {
-    let pattern;
-    if (name !== undefined) {
-      try { pattern = new RegExp(name); } catch (error) { throw new Error(`name is not a valid regular expression: ${error.message}`); }
-    }
-    return state.snapshot(run, tab, page.getByRole(role, pattern ? { name: pattern } : {}));
-  }), true);
+  }, snapshot, true);
   tool('capture_section', 'Read the accessibility UI of a section identified by an exact accessible heading. Uses the nearest section/article/region, or a surrounding block with no peer headings. Fails on an absent or ambiguous heading; selector optionally scopes the search.', {
     ...TAB, heading: z.string().min(1), level: z.number().int().min(1).max(6).optional(), selector: z.string().optional(),
-  }, ({ run, tab, heading, level, selector }) => state.withTab(run, tab, async page => {
-    const scope = selector ? page.locator(selector) : page;
-    const target = scope.getByRole('heading', { name: heading, exact: true, ...(level ? { level } : {}) });
-    if (await target.count() !== 1) throw new Error('Expected exactly one heading. Scope the capture or inspect the page first.');
-    const marker = 'data-browser-mcp-' + randomBytes(8).toString('hex');
-    await target.evaluate((h, marker) => {
-      let element = h.closest('section, article, [role=region]');
-      if (!element) {
-        element = h;
-        const level = Number(h.getAttribute('aria-level') ?? h.tagName.slice(1)) || 6;
-        while (element.parentElement && !['BODY', 'MAIN'].includes(element.parentElement.tagName)) {
-          const parent = element.parentElement;
-          const peers = [...parent.querySelectorAll('h1,h2,h3,h4,h5,h6,[role=heading]')].filter(other => other !== h && other.getClientRects().length && Number(other.getAttribute('aria-level') ?? other.tagName.slice(1)) <= level);
-          if (peers.length) break;
-          element = parent;
-        }
-      }
-      element.setAttribute(marker, '');
-    }, marker);
-    try { return await state.snapshot(run, tab, page.locator(`[${marker}]`)); }
-    finally { await page.locator(`[${marker}]`).evaluateAll((els, marker) => els.forEach(el => el.removeAttribute(marker)), marker).catch(() => {}); }
-  }), true);
+  }, snapshot, true);
   const act = (action, input, work) => state.withTab(input.run, input.tab, async page => {
     const target = await state.ref(input.run, input.tab, input.captureId, input.ref);
     // An uncertain action must not be repeated using the same snapshot.
@@ -132,42 +163,31 @@ export function createServer(state) {
     return { run: input.run, tab: input.tab, url: page.url() };
   }), true);
   // Looking at a page, as a developer does: a picture of it, and the CSS the browser computed for an element.
-  // one(input, page): the single element an input names — by ref with its captureId, or by selector — or null.
-  const one = async (input, page) => {
-    if (!!input.ref !== !!input.captureId) throw new Error('Provide both ref and captureId to name an element by ref.');
-    if (input.ref && input.selector) throw new Error('Name the element by ref or by selector, not both.');
-    const target = input.ref ? await state.ref(input.run, input.tab, input.captureId, input.ref) : input.selector ? page.locator(input.selector) : null;
-    if (target && await target.count() !== 1) throw new Error(`Expected exactly one element, found ${await target.count()}.`);
-    return target;
-  };
-  const ELEMENT = { ref: REF.ref.optional(), captureId: identifier.optional(), selector: z.string().min(1).optional().describe('CSS or Playwright selector of exactly one element.') };
+  // Both name what they look at as capture does, or by a ref of the latest capture, and leave that capture valid.
   server.registerTool('screenshot', {
-    description: 'Take a PNG picture of this tab: the visible window, the whole page (fullPage), or one element — by ref with its captureId, or by selector. Returns the picture and its size. Does not invalidate refs.',
-    inputSchema: { ...TAB, ...ELEMENT, fullPage: z.boolean().default(false) }, annotations: { readOnlyHint: true },
+    description: 'Take a PNG picture of this tab: the visible window, the whole page (fullPage), or one element — by selector, by role (with name), the section under a heading, or a ref with its captureId. Returns the picture and its size. Does not invalidate refs.',
+    inputSchema: { ...TAB, ...TARGET, ...BY_REF, fullPage: z.boolean().default(false) }, annotations: { readOnlyHint: true },
   }, async input => {
     try {
-      const { png, ...info } = await state.withTab(input.run, input.tab, async page => {
-        const target = await one(input, page);
-        const png = target ? await target.screenshot({ timeout: 15000 }) : await page.screenshot({ fullPage: input.fullPage, timeout: 15000 });
+      const { png, ...info } = await state.withTab(input.run, input.tab, page => withTarget(input, page, async target => {
+        const png = target ? await (await one(target)).screenshot({ timeout: 15000 }) : await page.screenshot({ fullPage: input.fullPage, timeout: 15000 });
         const window = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-        return { png, run: input.run, tab: input.tab, url: page.url(), of: target ? (input.ref ?? input.selector) : input.fullPage ? 'page' : 'window', window, bytes: png.length };
-      });
+        return { png, run: input.run, tab: input.tab, url: page.url(), of: target ? (input.ref ?? input.role ?? input.heading ?? input.selector) : input.fullPage ? 'page' : 'window', window, bytes: png.length };
+      }));
       return { content: [{ type: 'image', data: png.toString('base64'), mimeType: 'image/png' }, { type: 'text', text: JSON.stringify(info) }], structuredContent: info };
     } catch (error) {
       return { isError: true, content: [{ type: 'text', text: error.message ?? String(error) }] };
     }
   });
   const STYLES = ['display', 'position', 'box-sizing', 'width', 'height', 'margin', 'padding', 'border', 'border-radius', 'color', 'background-color', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'text-align', 'text-decoration-line', 'text-transform', 'opacity', 'gap', 'flex-direction', 'justify-content', 'align-items', 'overflow', 'z-index'];
-  tool('computed_styles', 'Read the CSS the browser computed for one element — by ref with its captureId, or by selector — and its box in the window. properties narrows it to the CSS properties named; by default the ones that describe layout, spacing, type and colour. Does not invalidate refs.', {
-    ...TAB, ...ELEMENT, properties: z.array(z.string().min(1).max(60)).min(1).max(60).optional(),
-  }, input => state.withTab(input.run, input.tab, async page => {
-    const target = await one(input, page);
-    if (!target) throw new Error('Name the element: a ref with its captureId, or a selector.');
-    const read = await target.evaluate((el, properties) => {
+  tool('computed_styles', 'Read the CSS the browser computed for one element and its box in the window: the page body, or an element — by selector, by role (with name), the section under a heading, or a ref with its captureId. properties narrows it to the CSS properties named; by default the ones that describe layout, spacing, type and colour. Does not invalidate refs.', {
+    ...TAB, ...TARGET, ...BY_REF, properties: z.array(z.string().min(1).max(60)).min(1).max(60).optional(),
+  }, input => state.withTab(input.run, input.tab, page => withTarget(input, page, async target => {
+    const read = await (await one(target ?? page.locator('body'))).evaluate((el, properties) => {
       const computed = getComputedStyle(el), box = el.getBoundingClientRect();
       return { box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) }, styles: Object.fromEntries(properties.map(p => [p, computed.getPropertyValue(p)])) };
     }, input.properties ?? STYLES);
-    return { run: input.run, tab: input.tab, of: input.ref ?? input.selector, ...read };
-  }), true);
+    return { run: input.run, tab: input.tab, of: input.ref ?? input.role ?? input.heading ?? input.selector ?? 'body', ...read };
+  })), true);
   return server;
 }
