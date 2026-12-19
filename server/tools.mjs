@@ -44,39 +44,46 @@ export function createServer(state) {
     await state.tag(run, page);
     return { run, tab, url: page.url(), title: await page.title() };
   }));
-  // What a reading tool reads: one element of the page, named one way — a CSS or Playwright selector, an ARIA
-  // role (with a name), the section under a heading — or, named no way, the tool's own default. accessibility_tree,
-  // screenshot and computed_styles all take it; the last two also take a ref of the latest tree.
-  const TARGET = {
-    selector: z.string().min(1).optional().describe('CSS or Playwright selector of exactly one element. With heading: where to look for the heading.'),
-    role: z.string().min(1).optional().describe('ARIA role of exactly one element, e.g. dialog, treegrid, tablist, button.'),
-    name: z.string().min(1).optional().describe('With role: a regular expression its accessible name must match, e.g. ^Save$.'),
-    heading: z.string().min(1).optional().describe('An exact accessible heading: the section it heads.'),
-    level: z.number().int().min(1).max(6).optional().describe('With heading: its level.'),
+  // What a reading tool reads: one element of the page, named by a type and a value — or, named no way, the
+  // tool's own default. accessibility_tree, screenshot and computed_styles all take it.
+  //   selector   a CSS (or Playwright) selector
+  //   text       the element with this text
+  //   role       the element with this ARIA role, and optionally this accessible name (name)
+  //   section    the section under the heading with this text, optionally of this level (level)
+  //   ref        an element of the latest accessibility tree, with its treeId (screenshot, computed_styles)
+  // A text, a name or a heading is matched whole as written; written /between slashes/ it is a regular expression.
+  const TYPES = ['selector', 'text', 'role', 'section'];
+  const target = types => ({
+    type: z.enum(types).optional().describe(`How value names the element: ${types.join(', ')}. Omit both for the tool's default.`),
+    value: z.string().min(1).optional().describe('What type says: a CSS selector; the element’s text; an ARIA role such as button or dialog; the text of the heading over a section' + (types.includes('ref') ? '; a ref of the latest accessibility tree' : '') + '. A text or a heading is matched whole as written; written /between slashes/, with flags after if needed, it is a regular expression: /^Save/i.'),
+    name: z.string().min(1).optional().describe('With type role: the accessible name, matched whole as written or as a /regular expression/.'),
+    level: z.number().int().min(1).max(6).optional().describe('With type section: the heading’s level.'),
+    ...(types.includes('ref') ? { treeId: identifier.optional().describe('With type ref: the ID of the accessibility tree the ref is from.') } : {}),
+  });
+  const TARGET = target(TYPES), TARGET_OR_REF = target([...TYPES, 'ref']);
+  // matcher(text): a string written /pattern/flags as that regular expression; any other string as itself, matched whole.
+  const matcher = text => {
+    const written = /^\/(.+)\/([dgimsuvy]*)$/s.exec(text);
+    if (!written) return text;
+    try { return new RegExp(written[1], written[2]); } catch (error) { throw new Error(`${text} is not a valid regular expression: ${error.message}`); }
   };
-  const BY_REF = { ref: REF.ref.optional().describe('Element ref from the latest accessibility tree; with treeId.'), treeId: identifier.optional() };
   // withTarget(input, page, work): work(locator) on the element the input names, or work(null) when it names none.
   const withTarget = async (input, page, work) => {
-    const { selector, role, name, heading, level, ref, treeId } = input;
-    if (!!ref !== !!treeId) throw new Error('Provide both ref and treeId to name an element by ref.');
-    if (name !== undefined && !role) throw new Error('name narrows a role: give the role too.');
-    if (level !== undefined && !heading) throw new Error('level narrows a heading: give the heading too.');
-    const ways = [ref && 'ref', role && 'role', heading && 'heading', selector && !heading && 'selector'].filter(Boolean);
-    if (ways.length > 1) throw new Error(`Name the element one way, not by ${ways.join(' and ')}.`);
-    if (ref) return work(await state.ref(input.run, input.tab, treeId, ref));
-    if (role) {
-      let pattern;
-      if (name !== undefined) {
-        try { pattern = new RegExp(name); } catch (error) { throw new Error(`name is not a valid regular expression: ${error.message}`); }
-      }
-      return work(page.getByRole(role, pattern ? { name: pattern } : {}));
-    }
-    if (heading) {
-      const scope = selector ? page.locator(selector) : page;
-      const target = scope.getByRole('heading', { name: heading, exact: true, ...(level ? { level } : {}) });
-      if (await target.count() !== 1) throw new Error('Expected exactly one heading. Scope it with selector or inspect the page first.');
-      const marker = 'data-browser-mcp-' + randomBytes(8).toString('hex');
-      await target.evaluate((h, marker) => {
+    const { type, value, name, level, treeId } = input;
+    if (!type !== !value) throw new Error('type and value go together: give both to name an element, or neither.');
+    if (name !== undefined && type !== 'role') throw new Error('name narrows a role: it needs type role.');
+    if (level !== undefined && type !== 'section') throw new Error('level narrows a section: it needs type section.');
+    if (!!treeId !== (type === 'ref')) throw new Error('treeId goes with type ref, and type ref needs it.');
+    if (!type) return work(null);
+    if (type === 'ref') return work(await state.ref(input.run, input.tab, treeId, value));
+    if (type === 'selector') return work(page.locator(value));
+    if (type === 'text') return work(page.getByText(matcher(value), { exact: true }));
+    if (type === 'role') return work(page.getByRole(value, name === undefined ? {} : { name: matcher(name), exact: true }));
+    // section: the heading, then the block it heads
+    const target = page.getByRole('heading', { name: matcher(value), exact: true, ...(level ? { level } : {}) });
+    if (await target.count() !== 1) throw new Error(`Expected exactly one heading; ${await target.count()} matched. Give its level, or read the page first.`);
+    const marker = 'data-browser-mcp-' + randomBytes(8).toString('hex');
+    await target.evaluate((h, marker) => {
         let element = h.closest('section, article, [role=region]');
         if (!element) {
           element = h;
@@ -90,10 +97,8 @@ export function createServer(state) {
         }
         element.setAttribute(marker, '');
       }, marker);
-      try { return await work(page.locator(`[${marker}]`)); }
-      finally { await page.locator(`[${marker}]`).evaluateAll((els, marker) => els.forEach(el => el.removeAttribute(marker)), marker).catch(() => {}); }
-    }
-    return work(selector ? page.locator(selector) : null);
+    try { return await work(page.locator(`[${marker}]`)); }
+    finally { await page.locator(`[${marker}]`).evaluateAll((els, marker) => els.forEach(el => el.removeAttribute(marker)), marker).catch(() => {}); }
   };
   // one(locator): the locator, when it is exactly one element.
   const one = async locator => {
@@ -102,7 +107,7 @@ export function createServer(state) {
     return locator;
   };
   const snapshot = input => state.withTab(input.run, input.tab, page => withTarget(input, page, target => state.snapshot(input.run, input.tab, target ?? page.locator('body'))));
-  tool('accessibility_tree', 'Read the accessibility tree as YAML, with a ref for each element: of the whole page body, or of one element — by selector, by role (with name, a regular expression), or the section under a heading. Returns the treeId that ref actions require. Replaces the tree this tab was read as before.', { ...TAB, ...TARGET }, snapshot, true);
+  tool('accessibility_tree', 'Read the accessibility tree as YAML, with a ref for each element: of the whole page body, or of one element named by type and value: a selector, a text, a role (with name), or a section by its heading. Returns the treeId that ref actions require. Replaces the tree this tab was read as before.', { ...TAB, ...TARGET }, snapshot, true);
   const act = (action, input, work) => state.withTab(input.run, input.tab, async page => {
     const target = await state.ref(input.run, input.tab, input.treeId, input.ref);
     // An uncertain action must not be repeated using the same snapshot.
@@ -159,14 +164,14 @@ export function createServer(state) {
   // Looking at a page, as a developer does: a picture of it, and the CSS the browser computed for an element.
   // Both name what they look at as accessibility_tree does, or by a ref of the latest tree, and leave that tree valid.
   server.registerTool('screenshot', {
-    description: 'Take a PNG picture of this tab: the visible window, the whole page (fullPage), or one element — by selector, by role (with name), the section under a heading, or a ref with its treeId. Returns the picture and its size. Does not invalidate refs.',
-    inputSchema: { ...TAB, ...TARGET, ...BY_REF, fullPage: z.boolean().default(false) }, annotations: { readOnlyHint: true },
+    description: 'Take a PNG picture of this tab: the visible window, the whole page (fullPage), or one element named by type and value: a selector, a text, a role (with name), a section by its heading, or a ref of the latest accessibility tree (with treeId). Returns the picture and its size. Does not invalidate refs.',
+    inputSchema: { ...TAB, ...TARGET_OR_REF, fullPage: z.boolean().default(false) }, annotations: { readOnlyHint: true },
   }, async input => {
     try {
       const { png, ...info } = await state.withTab(input.run, input.tab, page => withTarget(input, page, async target => {
         const png = target ? await (await one(target)).screenshot({ timeout: 15000 }) : await page.screenshot({ fullPage: input.fullPage, timeout: 15000 });
         const window = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-        return { png, run: input.run, tab: input.tab, url: page.url(), of: target ? (input.ref ?? input.role ?? input.heading ?? input.selector) : input.fullPage ? 'page' : 'window', window, bytes: png.length };
+        return { png, run: input.run, tab: input.tab, url: page.url(), of: target ? `${input.type}: ${input.value}` : input.fullPage ? 'page' : 'window', window, bytes: png.length };
       }));
       return { content: [{ type: 'image', data: png.toString('base64'), mimeType: 'image/png' }, { type: 'text', text: JSON.stringify(info) }], structuredContent: info };
     } catch (error) {
@@ -174,14 +179,14 @@ export function createServer(state) {
     }
   });
   const STYLES = ['display', 'position', 'box-sizing', 'width', 'height', 'margin', 'padding', 'border', 'border-radius', 'color', 'background-color', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'text-align', 'text-decoration-line', 'text-transform', 'opacity', 'gap', 'flex-direction', 'justify-content', 'align-items', 'overflow', 'z-index'];
-  tool('computed_styles', 'Read the CSS the browser computed for one element and its box in the window: the page body, or an element — by selector, by role (with name), the section under a heading, or a ref with its treeId. properties narrows it to the CSS properties named; by default the ones that describe layout, spacing, type and colour. Does not invalidate refs.', {
-    ...TAB, ...TARGET, ...BY_REF, properties: z.array(z.string().min(1).max(60)).min(1).max(60).optional(),
+  tool('computed_styles', 'Read the CSS the browser computed for one element and its box in the window: the page body, or an element named by type and value: a selector, a text, a role (with name), a section by its heading, or a ref of the latest accessibility tree (with treeId). properties narrows it to the CSS properties named; by default the ones that describe layout, spacing, type and colour. Does not invalidate refs.', {
+    ...TAB, ...TARGET_OR_REF, properties: z.array(z.string().min(1).max(60)).min(1).max(60).optional(),
   }, input => state.withTab(input.run, input.tab, page => withTarget(input, page, async target => {
     const read = await (await one(target ?? page.locator('body'))).evaluate((el, properties) => {
       const computed = getComputedStyle(el), box = el.getBoundingClientRect();
       return { box: { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) }, styles: Object.fromEntries(properties.map(p => [p, computed.getPropertyValue(p)])) };
     }, input.properties ?? STYLES);
-    return { run: input.run, tab: input.tab, of: input.ref ?? input.role ?? input.heading ?? input.selector ?? 'body', ...read };
+    return { run: input.run, tab: input.tab, of: input.type ? `${input.type}: ${input.value}` : 'body', ...read };
   })), true);
   return server;
 }

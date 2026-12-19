@@ -67,17 +67,17 @@ test('shared HTTP clients: generic UI, ownership, stale refs, isolation and serv
     assert.equal((await call(b, 'session_list')).sessions.length, 2);
     const foreign = await b.callTool({ name: 'tab_close', arguments: { run: second.run, tab: first.tab } });
     assert.equal(foreign.isError, true);
-    const section = await call(a, 'accessibility_tree', { ...ids, heading: 'Details' });
+    const section = await call(a, 'accessibility_tree', { ...ids, type: 'section', value: 'Details' });
     assert(section.yaml.includes('Save')); assert(!section.yaml.includes('Other section'));
     const inputRef = section.yaml.match(/textbox "Name"[^\n]*\[ref=([^\]]+)\]/)[1];
     const newer = await call(b, 'accessibility_tree', ids);
     assert.equal((await a.callTool({ name: 'fill', arguments: { ...ids, treeId: section.treeId, ref: inputRef, text: 'stale' } })).isError, true);
     const freshRef = newer.yaml.match(/textbox "Name"[^\n]*\[ref=([^\]]+)\]/)[1];
     await call(a, 'fill', { ...ids, treeId: newer.treeId, ref: freshRef, text: 'Hello' });
-    let snap = await call(b, 'accessibility_tree', { ...ids, heading: 'Details' });
+    let snap = await call(b, 'accessibility_tree', { ...ids, type: 'section', value: 'Details' });
     assert(snap.yaml.includes('Hello'));
     await call(b, 'type', { ...ids, treeId: snap.treeId, ref: snap.yaml.match(/textbox "Name"[^\n]*\[ref=([^\]]+)\]/)[1], text: ' world' });
-    snap = await call(a, 'accessibility_tree', { ...ids, heading: 'Details' });
+    snap = await call(a, 'accessibility_tree', { ...ids, type: 'section', value: 'Details' });
     assert(snap.yaml.includes('Hello world'));
     await call(a, 'click', { ...ids, treeId: snap.treeId, ref: snap.yaml.match(/button "Save"[^\n]*\[ref=([^\]]+)\]/)[1] });
     await call(a, 'wait_for_text', { ...ids, text: 'Saved' });
@@ -95,11 +95,11 @@ test('shared HTTP clients: generic UI, ownership, stale refs, isolation and serv
     assert(relative.url.startsWith(url + '?relative=1'), relative.url);
     const refused = await a.callTool({ name: 'navigate', arguments: { ...ids, url: '/refuse' } });
     assert(refused.isError && refused.content[0].text.includes('beforeNavigation hook: refused'), JSON.stringify(refused));
-    const save = await call(a, 'accessibility_tree', { ...ids, role: 'button', name: '^Save$' });
+    const save = await call(a, 'accessibility_tree', { ...ids, type: 'role', value: 'button', name: 'Save' });
     assert(save.yaml.includes('button "Save"'));
-    const ambiguous = await a.callTool({ name: 'accessibility_tree', arguments: { ...ids, role: 'heading', name: 'e' } });
+    const ambiguous = await a.callTool({ name: 'accessibility_tree', arguments: { ...ids, type: 'role', value: 'heading', name: '/e/' } });
     assert(ambiguous.isError && ambiguous.content[0].text.includes('2 matched'), JSON.stringify(ambiguous));
-    const invalid = await a.callTool({ name: 'accessibility_tree', arguments: { ...ids, role: 'button', name: '(' } });
+    const invalid = await a.callTool({ name: 'accessibility_tree', arguments: { ...ids, type: 'role', value: 'button', name: '/(/' } });
     assert(invalid.isError && invalid.content[0].text.includes('not a valid regular expression'), JSON.stringify(invalid));
     assert.deepEqual(globalThis.devBrowserHookCalls, ['navigate', 'navigate', 'fill', 'type', 'click', 'navigate', 'double_click', 'navigate', 'navigate', 'navigate']);
     // Files go into a file input, directly or through the chooser a button opens.

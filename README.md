@@ -47,15 +47,21 @@ touching each other's tabs, and a session outlives the client that started it.
 `accessibility_tree`, `screenshot` and `computed_styles` are one family, each named for what it returns: each reads something about a part of the
 page, and they name that part the same way.
 
-| name it by | |
-|---|---|
-| nothing | the whole page: its body for `accessibility_tree` and `computed_styles`, the visible window for `screenshot` (`fullPage` for all of it) |
-| `selector` | a CSS or Playwright selector of exactly one element |
-| `role`, with `name` | an ARIA role, and a regular expression its accessible name must match: `role: "button", name: "^Save$"` |
-| `heading`, with `level` | the section under that exact heading; `selector` then says where to look for it |
-| `ref` and `treeId` | an element of the latest accessibility tree (`screenshot` and `computed_styles`) |
+| `type` | `value` | |
+|---|---|---|
+| (none) | (none) | the whole page: its body for `accessibility_tree` and `computed_styles`, the visible window for `screenshot` (`fullPage` for all of it) |
+| `selector` | a CSS selector | `.card`, `#save`, `main form` |
+| `text` | the element's text | `Show 2 more` |
+| `role` | an ARIA role | `button`, `dialog`, `heading`; add `name` for its accessible name |
+| `section` | the text of a heading | the block that heading is over; add `level` when two headings share the text |
+| `ref` | a ref of the latest accessibility tree | with its `treeId`; `screenshot` and `computed_styles` only |
 
-One way at a time, and it must be exactly one element: two matches is an error, not a guess.
+A text, a name or a heading is matched whole, as written. Written between slashes it is a regular
+expression, with flags after it if needed: `"Save"` is the element called exactly Save, `"/^Save/i"` anything
+that starts with it in any case. It is the same string wherever it goes — a file, a prompt, another tool —
+and the server turns it into the match.
+
+It must be exactly one element: two matches is an error, not a guess.
 
 An action invalidates the tree it used: the agent reads the page again before acting again, so it never
 clicks what is no longer there. `screenshot` and `computed_styles` leave the tree valid.

@@ -40,43 +40,44 @@ test('screenshot and computed_styles: the window, one element, and what names it
     assert.deepEqual(whole.structuredContent.window, { width: 1280, height: 720 });   // the viewport the service was given
 
     // one element, by selector: the picture is the element's box
-    const heading = await ok('screenshot', { ...at, selector: 'h1' });
+    const heading = await ok('screenshot', { ...at, type: 'selector', value: 'h1' });
     assert(size(png(heading)).height < size(png(whole)).height);
-    assert.equal(heading.structuredContent.of, 'h1');
+    assert.equal(heading.structuredContent.of, 'selector: h1');
 
     // one element, by a ref of the latest accessibility tree, which the picture leaves valid
     const tree = (await ok('accessibility_tree', at)).structuredContent;
     const ref = tree.yaml.match(/button "Save" \[ref=([^\]]+)\]/)[1];
-    const save = await ok('screenshot', { ...at, treeId: tree.treeId, ref });
+    const save = await ok('screenshot', { ...at, type: 'ref', value: ref, treeId: tree.treeId });
     assert.deepEqual(size(png(save)), { width: 120, height: 40 });
     await ok('click', { ...at, treeId: tree.treeId, ref });
 
     // the computed CSS and the box, by default and narrowed
-    const styles = (await ok('computed_styles', { ...at, selector: 'h1' })).structuredContent;
+    const styles = (await ok('computed_styles', { ...at, type: 'selector', value: 'h1' })).structuredContent;
     assert.equal(styles.styles['font-size'], '32px');
     assert.equal(styles.styles.color, 'rgb(255, 0, 0)');
     assert.deepEqual({ x: styles.box.x, y: styles.box.y }, { x: 20, y: 10 });
-    const narrowed = (await ok('computed_styles', { ...at, selector: 'h1', properties: ['margin-left'] })).structuredContent;
+    const narrowed = (await ok('computed_styles', { ...at, type: 'selector', value: 'h1', properties: ['margin-left'] })).structuredContent;
     assert.deepEqual(narrowed.styles, { 'margin-left': '20px' });
 
     // the same element named the other ways accessibility_tree names one: by role, and as the section under a heading
-    assert.deepEqual(size(png(await ok('screenshot', { ...at, role: 'button', name: '^Save$' }))), { width: 120, height: 40 });
-    assert.deepEqual(size(png(await ok('screenshot', { ...at, heading: 'Details' }))), { width: 310, height: 100 });
-    assert.equal((await ok('computed_styles', { ...at, role: 'heading', name: '^Heading$', properties: ['font-size'] })).structuredContent.styles['font-size'], '32px');
-    assert.equal((await ok('computed_styles', { ...at, heading: 'Details', properties: ['padding-left'] })).structuredContent.styles['padding-left'], '5px');
+    assert.deepEqual(size(png(await ok('screenshot', { ...at, type: 'role', value: 'button', name: '/^sav/i' }))), { width: 120, height: 40 });
+    assert.deepEqual(size(png(await ok('screenshot', { ...at, type: 'section', value: 'Details' }))), { width: 310, height: 100 });
+    assert.equal((await ok('computed_styles', { ...at, type: 'role', value: 'heading', name: 'Heading', properties: ['font-size'] })).structuredContent.styles['font-size'], '32px');
+    assert.equal((await ok('computed_styles', { ...at, type: 'section', value: '/^Det/', properties: ['padding-left'] })).structuredContent.styles['padding-left'], '5px');
     // named no way: computed_styles reads the body, as accessibility_tree does
     const body = (await ok('computed_styles', { ...at, properties: ['margin-top'] })).structuredContent;
     assert.deepEqual([body.of, body.styles['margin-top']], ['body', '0px']);
     // accessibility_tree takes the same names
-    assert.match((await ok('accessibility_tree', { ...at, role: 'button', name: '^Cancel$' })).structuredContent.yaml, /Cancel/);
-    assert.match((await ok('accessibility_tree', { ...at, heading: 'Details' })).structuredContent.yaml, /Text/);
+    assert.match((await ok('accessibility_tree', { ...at, type: 'text', value: 'Cancel' })).structuredContent.yaml, /Cancel/);
+    assert.match((await ok('accessibility_tree', { ...at, type: 'section', value: 'Details' })).structuredContent.yaml, /Text/);
 
     // an element has to be one element, and has to be named one way
-    assert((await call('screenshot', { ...at, selector: 'button' })).isError);
-    assert((await call('screenshot', { ...at, role: 'button' })).isError);                       // two buttons
-    assert((await call('screenshot', { ...at, role: 'button', heading: 'Details' })).isError);   // two ways
-    assert((await call('computed_styles', { ...at, name: 'Save' })).isError);                    // a name without its role
-    assert((await call('screenshot', { ...at, ref })).isError);
+    assert((await call('screenshot', { ...at, type: 'selector', value: 'button' })).isError);
+    assert((await call('screenshot', { ...at, type: 'role', value: 'button' })).isError);          // two buttons
+    assert((await call('screenshot', { ...at, type: 'text', value: 'Sav' })).isError);             // a text is matched whole
+    assert((await call('screenshot', { ...at, type: 'role' })).isError);                           // a type without its value
+    assert((await call('computed_styles', { ...at, type: 'text', value: 'Save', name: 'Save' })).isError);   // a name without a role
+    assert((await call('screenshot', { ...at, type: 'ref', value: ref })).isError);                // a ref without its tree
   } finally {
     await client?.close().catch(() => {});
     await service?.close().catch(() => {});
