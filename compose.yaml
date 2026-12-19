@@ -1,0 +1,68 @@
+# compose.yaml — dev-browser with a browser of its own, for any machine with Docker: nothing on the host.
+#
+#   docker compose up -d        the browser (its screen at http://localhost:3023) and the tools
+#   curl localhost:9333/health  says which browser the tools are on
+#   docker compose down         stop both; the browser's profile stays, in a volume
+#
+# An MCP client connects to http://127.0.0.1:9333/mcp (docs/clients.md). The tools share the browser's network,
+# so they reach its CDP on loopback, which is the only way Chromium accepts it; the browser's ports and the
+# tools' are therefore both published on the browser's service.
+#
+# What the browser can open: anything the browser's container can reach. A site on your machine is
+# http://host.docker.internal:<port>; a site in another compose project is reached by joining its network
+# (docs/docker.md).
+name: dev-browser
+services:
+  browser:
+    # linuxserver.io's Chromium (github.com/linuxserver/docker-chromium): a real, headed Chromium on a desktop
+    # streamed to http://localhost:3023, where you watch what the agent does; its CDP on 9222, on the
+    # container's loopback. Its profile — cookies, sign-ins, history — is /config, a volume named after
+    # BROWSER_PROFILE (default: default), so another name is another profile.
+    image: lscr.io/linuxserver/chromium@sha256:59d1bfa98a6ab759fce078e5a714de3920f4c618b8939a0df6e1dec7d25c7aba
+    shm_size: 1gb
+    configs:
+      - source: browser-autostart
+        target: /config/.config/labwc/autostart
+        mode: 0755
+    volumes:
+      - browser-profile:/config
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      CHROME_CLI: --remote-debugging-port=9222 --remote-allow-origins=*
+    ports:
+      - "127.0.0.1:${BROWSER_SCREEN_PORT:-3023}:3000"                          # the browser's desktop
+      - "127.0.0.1:${BROWSER_MCP_PORT:-9333}:${BROWSER_MCP_PORT:-9333}"        # the tools; the same number inside and out
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9222/json/version"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      start_period: 10s
+  dev-browser:
+    build: ./server
+    image: ghcr.io/lowgular/dev-browser:0.1.0
+    network_mode: "service:browser"
+    depends_on:
+      browser:
+        condition: service_healthy
+    environment:
+      BROWSER_MCP_HOST: 0.0.0.0     # reachable through the published port; the Host check still admits only localhost
+      BROWSER_MCP_PORT: ${BROWSER_MCP_PORT:-9333}
+      # Which browser: this file's own, on the shared loopback, unless BROWSER_CDP names another —
+      # a ws(s):// endpoint, or a session API ending in /v1/sessions (Steel) with STEEL_API_KEY.
+      BROWSER_MCP_CDP: ${BROWSER_CDP:-http://127.0.0.1:9222}
+      BROWSER_MCP_VIEWPORT: ${BROWSER_VIEWPORT:-}     # e.g. 1920x1080: the size every tab is given
+      BROWSER_MCP_MAP_HOSTS: ${BROWSER_MAP_HOSTS:-}
+      STEEL_API_KEY: ${STEEL_API_KEY:-}
+    volumes:
+      - dev-browser-state:/opt/dev-browser/.runtime
+configs:
+  browser-autostart:
+    file: ./browser-autostart.sh
+volumes:
+  browser-profile:
+    name: dev-browser-profile-${BROWSER_PROFILE:-default}
+  dev-browser-state:

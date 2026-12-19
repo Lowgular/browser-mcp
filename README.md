@@ -1,0 +1,94 @@
+# dev-browser
+
+A browser for coding agents, as an MCP server. An agent that builds a UI should be able to look at it:
+open the page, click through it, take a picture, read the CSS the browser computed. dev-browser gives it
+that over [MCP](https://modelcontextprotocol.io), on any browser that speaks the Chrome DevTools Protocol —
+a Chromium in Docker, the Chrome on your machine, or a cloud browser.
+
+The server holds no browser. It attaches to one by its address, so the same tools and the same agent work
+in a laptop session, in a CI job and in an eval's container.
+
+```
+your agent ──MCP──▶ dev-browser ──CDP──▶ a browser ──▶ the app you are building
+```
+
+## Start
+
+With Docker, nothing else installed — a browser and the tools:
+
+```sh
+docker compose up -d
+curl localhost:9333/health          # {"service":"dev-browser", "browser":"http://127.0.0.1:9222", …}
+```
+
+Watch the browser at http://localhost:3023. Point your agent at `http://127.0.0.1:9333/mcp`
+([docs/clients.md](docs/clients.md)); for Claude Code:
+
+```sh
+claude mcp add --transport http dev-browser http://127.0.0.1:9333/mcp
+```
+
+On your own Chrome, without Docker: [docs/local-chrome.md](docs/local-chrome.md). In an eval or beside
+another compose project: [docs/docker.md](docs/docker.md).
+
+## Tools
+
+Every page operation names its session (`run`) and its tab, so several agents share one browser without
+touching each other's tabs, and a session outlives the client that started it.
+
+| | |
+|---|---|
+| Sessions and tabs | `session_start`, `session_list`, `session_close`, `tab_open`, `tab_list`, `tab_close`, `page_info` |
+| Going somewhere | `navigate`, `wait_for_navigation`, `wait_for_text`, `scroll` |
+| Reading the page | `capture` (the accessibility tree as YAML, with a ref per element), `capture_by_role`, `capture_section` |
+| Acting on it | `click`, `double_click`, `fill`, `type`, `press_key`, `pick_files` — on a ref of the latest capture |
+| Looking at it | `screenshot` (the window, the whole page, or one element), `computed_styles` (an element's CSS and its box) |
+
+An action invalidates the capture it used: the agent reads the page again before acting again, so it never
+clicks what is no longer there. `screenshot` and `computed_styles` leave the capture valid.
+
+## Settings
+
+| variable | default | |
+|---|---|---|
+| `BROWSER_MCP_CDP` | required | the browser to attach to: Chrome's `http(s)` CDP address, a `ws(s)` endpoint a browser service gives, or a session API — an address ending in `/v1/sessions` (Steel's cloud, or a self-hosted Steel) |
+| `BROWSER_MCP_VIEWPORT` | the browser's window | `1920x1080`: the size every tab is given, so pictures are the same size whatever runs the browser |
+| `BROWSER_MCP_PORT` | `9333` | where the MCP listens |
+| `BROWSER_MCP_HOST` | `127.0.0.1` | the address it listens on; `0.0.0.0` in a container whose port is published |
+| `BROWSER_MCP_STATE_FILE` | `.runtime/<the CDP address>.json` | the sessions and tabs, kept across restarts |
+| `BROWSER_MCP_MAP_HOSTS` | | `host=base`, comma-separated: every request to the host is answered from the same path under the base — a recorded copy of a site under the site's own address |
+| `BROWSER_MCP_HOOKS_ON_CONNECT`, `…_BEFORE_NAVIGATION`, `…_AFTER_NAVIGATION`, `…_AFTER_ACTION` | | a module run at that point: how a setup puts itself around the tools without changing them |
+| `STEEL_API_KEY`, `STEEL_SESSION_TIMEOUT`, `BROWSER_MCP_PROFILE` | | with a session API: the account's key, a session's life in ms, a profile to start from |
+
+The variables keep the name the server had when it was `browser-mcp`, inside
+[linkedin-agent](https://github.com/Lowgular/linkedin-agent), so a setup built on that one moves here by
+changing the image.
+
+## Safe by default
+
+The server answers only `127.0.0.1` and `localhost` by Host and refuses any request that carries an Origin,
+so a web page cannot reach it. It opens `http(s)` addresses and `about:blank`: no `file:`, `javascript:` or
+`data:`. It closes only the tabs it opened.
+
+## Browsers
+
+| | how | |
+|---|---|---|
+| Chromium in Docker | `docker compose up -d` | [docs/docker.md](docs/docker.md) |
+| Chrome on your machine | start it with a debugging port | [docs/local-chrome.md](docs/local-chrome.md) |
+| Steel (cloud or self-hosted) | `BROWSER_MCP_CDP=https://api.steel.dev/v1/sessions` and `STEEL_API_KEY` | [docs/providers.md](docs/providers.md) |
+| Anything that gives a CDP endpoint | `BROWSER_MCP_CDP=ws://…` | [docs/providers.md](docs/providers.md) |
+
+Other ways to drive a browser — Playwright's own MCP, Browser Use — are on the list
+([docs/providers.md](docs/providers.md)); so are more tools for looking: comparing a page with a reference
+picture, and reading the styles of a whole component.
+
+## Develop
+
+```sh
+cd server && npm install
+BROWSER_MCP_CDP=http://127.0.0.1:9222 npm run dev        # restarts on every edit
+BROWSER_MCP_TEST_CHROME="/path/to/chrome" npm test       # the integration tests, on a headless Chrome
+```
+
+MIT — [LICENSE](LICENSE).

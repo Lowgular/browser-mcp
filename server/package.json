@@ -1,0 +1,21 @@
+{
+  "name": "dev-browser",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "playwright-core": "1.64.0",
+    "zod": "4.4.3"
+  },
+  "description": "Browser tools as an MCP server over any browser that speaks CDP."
+}
