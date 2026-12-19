@@ -47,6 +47,8 @@ export async function serve({ port = 9333, host = '127.0.0.1', cdp, stateFile = 
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const env = process.env;
+  // .env uses the names compose.yaml reads; they stand in for the server's own when those are not set.
+  env.BROWSER_MCP_CDP ??= env.BROWSER_CDP || undefined; env.BROWSER_MCP_VIEWPORT ??= env.BROWSER_VIEWPORT; env.BROWSER_MCP_MAP_HOSTS ??= env.BROWSER_MAP_HOSTS;
   const service = await serve({ port: Number(env.BROWSER_MCP_PORT ?? 9333), host: env.BROWSER_MCP_HOST ?? '127.0.0.1', cdp: env.BROWSER_MCP_CDP, stateFile: env.BROWSER_MCP_STATE_FILE ?? path.join(root, '.runtime', `${(env.BROWSER_MCP_CDP ?? '').replace(/[^a-z0-9]+/gi, '-')}.json`), hooks: { onConnect: env.BROWSER_MCP_HOOKS_ON_CONNECT, beforeNavigation: env.BROWSER_MCP_HOOKS_BEFORE_NAVIGATION, afterAction: env.BROWSER_MCP_HOOKS_AFTER_ACTION, afterNavigation: env.BROWSER_MCP_HOOKS_AFTER_NAVIGATION },
     steel: { key: env.STEEL_API_KEY, timeout: Number(env.STEEL_SESSION_TIMEOUT ?? 900000), profile: env.BROWSER_MCP_PROFILE },
     viewport: (m => m ? { width: Number(m[1]), height: Number(m[2]) } : null)(/^(\d{2,5})x(\d{2,5})$/.exec(env.BROWSER_MCP_VIEWPORT ?? '')),

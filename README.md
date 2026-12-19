@@ -49,6 +49,11 @@ clicks what is no longer there. `screenshot` and `computed_styles` leave the cap
 
 ## Settings
 
+Put them in a `.env` beside `compose.yaml` (`cp .env.example .env`): `docker compose up -d` and `npm start`
+both read it, so pointing the tools at another browser is one line — `BROWSER_CDP=…` — and a restart. In
+`.env` the browser's address and the viewport are `BROWSER_CDP` and `BROWSER_VIEWPORT`; the table below
+gives the names the server itself reads, which is what you set when you run its image directly.
+
 | variable | default | |
 |---|---|---|
 | `BROWSER_MCP_CDP` | required | the browser to attach to: Chrome's `http(s)` CDP address, a `ws(s)` endpoint a browser service gives, or a session API — an address ending in `/v1/sessions` (Steel's cloud, or a self-hosted Steel) |
