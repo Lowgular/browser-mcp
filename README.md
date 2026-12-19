@@ -40,25 +40,25 @@ touching each other's tabs, and a session outlives the client that started it.
 |---|---|
 | Sessions and tabs | `session_start`, `session_list`, `session_close`, `tab_open`, `tab_list`, `tab_close`, `page_info` |
 | Going somewhere | `navigate`, `wait_for_navigation`, `wait_for_text`, `scroll` |
-| Reading the page | `capture` (the accessibility tree as YAML, with a ref per element); `capture_by_role` and `capture_section` are the same with the role or the heading required |
-| Acting on it | `click`, `double_click`, `fill`, `type`, `press_key`, `pick_files` — on a ref of the latest capture |
+| Reading the page | `accessibility_tree` (what is there: roles, names and text as YAML, with a ref per element) |
+| Acting on it | `click`, `double_click`, `fill`, `type`, `press_key`, `pick_files` — on a ref of the latest accessibility tree |
 | Looking at it | `screenshot` (a picture), `computed_styles` (an element's CSS and its box) |
 
-`capture`, `screenshot` and `computed_styles` are one family: each reads something about a part of the
+`accessibility_tree`, `screenshot` and `computed_styles` are one family, each named for what it returns: each reads something about a part of the
 page, and they name that part the same way.
 
 | name it by | |
 |---|---|
-| nothing | the whole page: its body for `capture` and `computed_styles`, the visible window for `screenshot` (`fullPage` for all of it) |
+| nothing | the whole page: its body for `accessibility_tree` and `computed_styles`, the visible window for `screenshot` (`fullPage` for all of it) |
 | `selector` | a CSS or Playwright selector of exactly one element |
 | `role`, with `name` | an ARIA role, and a regular expression its accessible name must match: `role: "button", name: "^Save$"` |
 | `heading`, with `level` | the section under that exact heading; `selector` then says where to look for it |
-| `ref` and `captureId` | an element of the latest capture (`screenshot` and `computed_styles`) |
+| `ref` and `treeId` | an element of the latest accessibility tree (`screenshot` and `computed_styles`) |
 
 One way at a time, and it must be exactly one element: two matches is an error, not a guess.
 
-An action invalidates the capture it used: the agent reads the page again before acting again, so it never
-clicks what is no longer there. `screenshot` and `computed_styles` leave the capture valid.
+An action invalidates the tree it used: the agent reads the page again before acting again, so it never
+clicks what is no longer there. `screenshot` and `computed_styles` leave the tree valid.
 
 ## Settings
 
@@ -79,7 +79,9 @@ gives the names the server itself reads, which is what you set when you run its 
 | `STEEL_API_KEY`, `STEEL_SESSION_TIMEOUT`, `BROWSER_MCP_PROFILE` | | with a session API: the account's key, a session's life in ms, a profile to start from |
 
 The server began inside [linkedin-agent](https://github.com/Lowgular/linkedin-agent), under this name and
-with these variables, so a setup built on that one moves here by changing the image's tag.
+with these variables. Its tools were renamed in 0.2: what 0.1 called `capture`, `capture_by_role` and
+`capture_section` is `accessibility_tree`, and `captureId` is `treeId`. A setup written against 0.1 stays on
+the 0.1.0 image until its instructions are updated.
 
 ## Safe by default
 

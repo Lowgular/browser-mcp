@@ -9,12 +9,12 @@ import { settled } from './hosts.mjs';
 const identifier = z.string().regex(/^[a-f0-9]{16}$/);
 const RUN = { run: identifier.describe('Browser session ID from session_start; share this to resume a task.') };
 const TAB = { ...RUN, tab: identifier.describe('Tab ID belonging to this run, from session_start, tab_open or tab_list.') };
-const REF = { ...TAB, captureId: identifier.describe('ID of the latest capture of this tab.'), ref: z.string().regex(/^[a-z]?\d*e\d+$/).describe('Element ref from that capture.') };
+const REF = { ...TAB, treeId: identifier.describe('ID of the latest accessibility tree read of this tab.'), ref: z.string().regex(/^[a-z]?\d*e\d+$/).describe('Element ref from that tree.') };
 const timeout = z.number().int().min(1).max(60).default(15);
 
 export function createServer(state) {
   const server = new McpServer({ name: 'browser-mcp', version: '0.2.0' }, {
-    instructions: 'Generic browser tools. Start a session or resume a listed run; every page operation names its run and tab. Capture the page or a section, then use its refs and captureId. A newer capture or action invalidates old refs. Sessions outlive clients. Close only sessions/tabs you own or were asked to close. All sessions share the browser login profile; run IDs separate tabs, not cookies or permissions.',
+    instructions: 'Generic browser tools. Start a session or resume a listed run; every page operation names its run and tab. Read the accessibility tree of the page or of a part of it, then use its refs with its treeId. Reading it again, or any action, invalidates old refs. Sessions outlive clients. Close only sessions/tabs you own or were asked to close. All sessions share the browser login profile; run IDs separate tabs, not cookies or permissions.',
   });
   const tool = (name, description, inputSchema, handler, readOnly = false) => {
     server.registerTool(name, { description, inputSchema, annotations: { readOnlyHint: readOnly } }, async input => {
@@ -45,8 +45,8 @@ export function createServer(state) {
     return { run, tab, url: page.url(), title: await page.title() };
   }));
   // What a reading tool reads: one element of the page, named one way — a CSS or Playwright selector, an ARIA
-  // role (with a name), the section under a heading — or, named no way, the tool's own default. capture,
-  // screenshot and computed_styles all take it; the last two also take a ref of the latest capture.
+  // role (with a name), the section under a heading — or, named no way, the tool's own default. accessibility_tree,
+  // screenshot and computed_styles all take it; the last two also take a ref of the latest tree.
   const TARGET = {
     selector: z.string().min(1).optional().describe('CSS or Playwright selector of exactly one element. With heading: where to look for the heading.'),
     role: z.string().min(1).optional().describe('ARIA role of exactly one element, e.g. dialog, treegrid, tablist, button.'),
@@ -54,16 +54,16 @@ export function createServer(state) {
     heading: z.string().min(1).optional().describe('An exact accessible heading: the section it heads.'),
     level: z.number().int().min(1).max(6).optional().describe('With heading: its level.'),
   };
-  const BY_REF = { ref: REF.ref.optional().describe('Element ref from the latest capture; with captureId.'), captureId: identifier.optional() };
+  const BY_REF = { ref: REF.ref.optional().describe('Element ref from the latest accessibility tree; with treeId.'), treeId: identifier.optional() };
   // withTarget(input, page, work): work(locator) on the element the input names, or work(null) when it names none.
   const withTarget = async (input, page, work) => {
-    const { selector, role, name, heading, level, ref, captureId } = input;
-    if (!!ref !== !!captureId) throw new Error('Provide both ref and captureId to name an element by ref.');
+    const { selector, role, name, heading, level, ref, treeId } = input;
+    if (!!ref !== !!treeId) throw new Error('Provide both ref and treeId to name an element by ref.');
     if (name !== undefined && !role) throw new Error('name narrows a role: give the role too.');
     if (level !== undefined && !heading) throw new Error('level narrows a heading: give the heading too.');
     const ways = [ref && 'ref', role && 'role', heading && 'heading', selector && !heading && 'selector'].filter(Boolean);
     if (ways.length > 1) throw new Error(`Name the element one way, not by ${ways.join(' and ')}.`);
-    if (ref) return work(await state.ref(input.run, input.tab, captureId, ref));
+    if (ref) return work(await state.ref(input.run, input.tab, treeId, ref));
     if (role) {
       let pattern;
       if (name !== undefined) {
@@ -102,15 +102,9 @@ export function createServer(state) {
     return locator;
   };
   const snapshot = input => state.withTab(input.run, input.tab, page => withTarget(input, page, target => state.snapshot(input.run, input.tab, target ?? page.locator('body'))));
-  tool('capture', 'Read the accessibility UI as YAML with refs: of the whole page body, or of one element — by selector, by role (with name, a regular expression), or the section under a heading. Returns captureId required for ref actions. Replaces this tab’s previous capture.', { ...TAB, ...TARGET }, snapshot, true);
-  tool('capture_by_role', 'Read the accessibility UI of the one element with an ARIA role, as YAML with refs, optionally narrowed by its accessible name. name is a regular expression, not a string to equal: "Save" also matches "Save draft"; for an exact name anchor it, ^Save$, and escape regex characters, ^99\\+$. Hidden elements are not matched. Fails unless exactly one element matches, saying how many did. Returns captureId required for ref actions. Replaces this tab’s previous capture.', {
-    ...TAB, role: z.string().min(1).describe('ARIA role, e.g. dialog, treegrid, tablist, button.'), name: z.string().min(1).optional().describe('Regular expression the accessible name must match, e.g. ^Akcje$.'),
-  }, snapshot, true);
-  tool('capture_section', 'Read the accessibility UI of a section identified by an exact accessible heading. Uses the nearest section/article/region, or a surrounding block with no peer headings. Fails on an absent or ambiguous heading; selector optionally scopes the search.', {
-    ...TAB, heading: z.string().min(1), level: z.number().int().min(1).max(6).optional(), selector: z.string().optional(),
-  }, snapshot, true);
+  tool('accessibility_tree', 'Read the accessibility tree as YAML, with a ref for each element: of the whole page body, or of one element — by selector, by role (with name, a regular expression), or the section under a heading. Returns the treeId that ref actions require. Replaces the tree this tab was read as before.', { ...TAB, ...TARGET }, snapshot, true);
   const act = (action, input, work) => state.withTab(input.run, input.tab, async page => {
-    const target = await state.ref(input.run, input.tab, input.captureId, input.ref);
+    const target = await state.ref(input.run, input.tab, input.treeId, input.ref);
     // An uncertain action must not be repeated using the same snapshot.
     state.captures.delete(input.tab);
     const result = await work(target, page);
@@ -118,11 +112,11 @@ export function createServer(state) {
     await state.tag(input.run, page);
     return { run: input.run, tab: input.tab, url: page.url(), ...result };
   });
-  tool('click', 'Click an element from the latest capture. Invalidates the capture even if the click fails; inspect before retrying uncertain actions.', REF, input => act('click', input, async target => { await target.click({ timeout: 15000 }); return { clicked: input.ref }; }));
-  tool('double_click', 'Double-click an element from the latest capture — e.g. a row, to open it. Invalidates the capture even if it fails; inspect before retrying.', REF, input => act('double_click', input, async target => { await target.dblclick({ timeout: 15000 }); return { doubleClicked: input.ref }; }));
-  tool('fill', 'Replace an editable element’s contents with text. Empty text clears it. Requires a fresh capture and invalidates refs.', { ...REF, text: z.string().max(100000) }, input => act('fill', input, async target => { await target.fill(input.text, { timeout: 15000 }); return { filled: input.ref }; }));
+  tool('click', 'Click an element from the latest accessibility tree. Invalidates the tree even if the click fails; inspect before retrying uncertain actions.', REF, input => act('click', input, async target => { await target.click({ timeout: 15000 }); return { clicked: input.ref }; }));
+  tool('double_click', 'Double-click an element from the latest accessibility tree — e.g. a row, to open it. Invalidates the tree even if it fails; inspect before retrying.', REF, input => act('double_click', input, async target => { await target.dblclick({ timeout: 15000 }); return { doubleClicked: input.ref }; }));
+  tool('fill', 'Replace an editable element’s contents with text. Empty text clears it. Requires a freshly read accessibility tree and invalidates refs.', { ...REF, text: z.string().max(100000) }, input => act('fill', input, async target => { await target.fill(input.text, { timeout: 15000 }); return { filled: input.ref }; }));
   tool('type', 'Type text as keyboard events into the referenced editable element, appending at its cursor. Use fill to replace the contents.', { ...REF, text: z.string().max(10000) }, input => act('type', input, async target => { await target.pressSequentially(input.text, { timeout: 15000 }); return { typed: input.ref }; }));
-  tool('pick_files', 'Choose files in a file input from the latest capture: the input itself, or the element that opens its file chooser when clicked, such as an upload button. Replaces any files chosen before. Paths are absolute, on the machine this service runs on. Invalidates the capture even if it fails. Returns the names chosen.', {
+  tool('pick_files', 'Choose files in a file input from the latest accessibility tree: the input itself, or the element that opens its file chooser when clicked, such as an upload button. Replaces any files chosen before. Paths are absolute, on the machine this service runs on. Invalidates the tree even if it fails. Returns the names chosen.', {
     ...REF, files: z.array(z.string().min(1)).min(1).max(20).describe('Absolute paths of the files, on this service\u2019s machine.'),
   }, input => {
     const missing = input.files.filter(file => !path.isAbsolute(file) || !existsSync(file));
@@ -137,11 +131,11 @@ export function createServer(state) {
     });
   });
   tool('press_key', 'Press a key or key chord on the referenced element, e.g. Enter, Escape, ControlOrMeta+A. May submit forms.', { ...REF, key: z.string().min(1).max(100) }, input => act('press_key', input, async target => { await target.press(input.key, { timeout: 15000 }); return { pressed: input.key }; }));
-  tool('scroll', 'Scroll the document or a captured scroll container by pixels (negative means up). For a container, supply ref and captureId together. Returns the observed scroll position and atBottom; invalidates refs.', {
-    ...TAB, amount: z.number().int().min(-5000).max(5000).default(800), ref: REF.ref.optional(), captureId: identifier.optional(),
+  tool('scroll', 'Scroll the document or a scroll container of the latest accessibility tree by pixels (negative means up). For a container, supply ref and treeId together. Returns the observed scroll position and atBottom; invalidates refs.', {
+    ...TAB, amount: z.number().int().min(-5000).max(5000).default(800), ref: REF.ref.optional(), treeId: identifier.optional(),
   }, input => state.withTab(input.run, input.tab, async page => {
-    if (!!input.ref !== !!input.captureId) throw new Error('Provide both ref and captureId for container scrolling.');
-    const target = input.ref ? await state.ref(input.run, input.tab, input.captureId, input.ref) : page.locator('body');
+    if (!!input.ref !== !!input.treeId) throw new Error('Provide both ref and treeId for container scrolling.');
+    const target = input.ref ? await state.ref(input.run, input.tab, input.treeId, input.ref) : page.locator('body');
     state.captures.delete(input.tab);
     const result = await target.evaluate((root, { amount, scoped }) => {
       const candidates = [root, ...root.querySelectorAll('*')];
@@ -151,21 +145,21 @@ export function createServer(state) {
     }, { amount: input.amount, scoped: !!input.ref });
     return { run: input.run, tab: input.tab, ...result };
   }));
-  tool('wait_for_text', 'Wait for exact visible text to appear or disappear, optionally within a selector. Capture again afterward before acting.', { ...TAB, text: z.string().min(1), selector: z.string().optional(), gone: z.boolean().default(false), seconds: timeout }, input => state.withTab(input.run, input.tab, async page => {
+  tool('wait_for_text', 'Wait for exact visible text to appear or disappear, optionally within a selector. Read the accessibility tree again afterward before acting.', { ...TAB, text: z.string().min(1), selector: z.string().optional(), gone: z.boolean().default(false), seconds: timeout }, input => state.withTab(input.run, input.tab, async page => {
     state.captures.delete(input.tab);
     const scope = input.selector ? page.locator(input.selector) : page;
     await scope.getByText(input.text, { exact: true }).first().waitFor({ state: input.gone ? 'hidden' : 'visible', timeout: input.seconds * 1000 });
     return { run: input.run, tab: input.tab, matched: true };
   }), true);
-  tool('wait_for_navigation', 'Wait until the tab URL contains the supplied text, or no longer contains it when gone=true. Capture again afterward.', { ...TAB, urlIncludes: z.string().min(1), gone: z.boolean().default(false), seconds: timeout }, input => state.withTab(input.run, input.tab, async page => {
+  tool('wait_for_navigation', 'Wait until the tab URL contains the supplied text, or no longer contains it when gone=true. Read the accessibility tree again afterward.', { ...TAB, urlIncludes: z.string().min(1), gone: z.boolean().default(false), seconds: timeout }, input => state.withTab(input.run, input.tab, async page => {
     state.captures.delete(input.tab);
     await page.waitForURL(url => url.href.includes(input.urlIncludes) !== input.gone, { timeout: input.seconds * 1000 });
     return { run: input.run, tab: input.tab, url: page.url() };
   }), true);
   // Looking at a page, as a developer does: a picture of it, and the CSS the browser computed for an element.
-  // Both name what they look at as capture does, or by a ref of the latest capture, and leave that capture valid.
+  // Both name what they look at as accessibility_tree does, or by a ref of the latest tree, and leave that tree valid.
   server.registerTool('screenshot', {
-    description: 'Take a PNG picture of this tab: the visible window, the whole page (fullPage), or one element — by selector, by role (with name), the section under a heading, or a ref with its captureId. Returns the picture and its size. Does not invalidate refs.',
+    description: 'Take a PNG picture of this tab: the visible window, the whole page (fullPage), or one element — by selector, by role (with name), the section under a heading, or a ref with its treeId. Returns the picture and its size. Does not invalidate refs.',
     inputSchema: { ...TAB, ...TARGET, ...BY_REF, fullPage: z.boolean().default(false) }, annotations: { readOnlyHint: true },
   }, async input => {
     try {
@@ -180,7 +174,7 @@ export function createServer(state) {
     }
   });
   const STYLES = ['display', 'position', 'box-sizing', 'width', 'height', 'margin', 'padding', 'border', 'border-radius', 'color', 'background-color', 'font-family', 'font-size', 'font-weight', 'line-height', 'letter-spacing', 'text-align', 'text-decoration-line', 'text-transform', 'opacity', 'gap', 'flex-direction', 'justify-content', 'align-items', 'overflow', 'z-index'];
-  tool('computed_styles', 'Read the CSS the browser computed for one element and its box in the window: the page body, or an element — by selector, by role (with name), the section under a heading, or a ref with its captureId. properties narrows it to the CSS properties named; by default the ones that describe layout, spacing, type and colour. Does not invalidate refs.', {
+  tool('computed_styles', 'Read the CSS the browser computed for one element and its box in the window: the page body, or an element — by selector, by role (with name), the section under a heading, or a ref with its treeId. properties narrows it to the CSS properties named; by default the ones that describe layout, spacing, type and colour. Does not invalidate refs.', {
     ...TAB, ...TARGET, ...BY_REF, properties: z.array(z.string().min(1).max(60)).min(1).max(60).optional(),
   }, input => state.withTab(input.run, input.tab, page => withTarget(input, page, async target => {
     const read = await (await one(target ?? page.locator('body'))).evaluate((el, properties) => {

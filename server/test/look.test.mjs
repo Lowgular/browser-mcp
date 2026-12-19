@@ -44,12 +44,12 @@ test('screenshot and computed_styles: the window, one element, and what names it
     assert(size(png(heading)).height < size(png(whole)).height);
     assert.equal(heading.structuredContent.of, 'h1');
 
-    // one element, by a ref of the latest capture, which the picture leaves valid
-    const capture = (await ok('capture', at)).structuredContent;
-    const ref = capture.yaml.match(/button "Save" \[ref=([^\]]+)\]/)[1];
-    const save = await ok('screenshot', { ...at, captureId: capture.captureId, ref });
+    // one element, by a ref of the latest accessibility tree, which the picture leaves valid
+    const tree = (await ok('accessibility_tree', at)).structuredContent;
+    const ref = tree.yaml.match(/button "Save" \[ref=([^\]]+)\]/)[1];
+    const save = await ok('screenshot', { ...at, treeId: tree.treeId, ref });
     assert.deepEqual(size(png(save)), { width: 120, height: 40 });
-    await ok('click', { ...at, captureId: capture.captureId, ref });
+    await ok('click', { ...at, treeId: tree.treeId, ref });
 
     // the computed CSS and the box, by default and narrowed
     const styles = (await ok('computed_styles', { ...at, selector: 'h1' })).structuredContent;
@@ -59,17 +59,17 @@ test('screenshot and computed_styles: the window, one element, and what names it
     const narrowed = (await ok('computed_styles', { ...at, selector: 'h1', properties: ['margin-left'] })).structuredContent;
     assert.deepEqual(narrowed.styles, { 'margin-left': '20px' });
 
-    // the same element named the other ways capture names one: by role, and as the section under a heading
+    // the same element named the other ways accessibility_tree names one: by role, and as the section under a heading
     assert.deepEqual(size(png(await ok('screenshot', { ...at, role: 'button', name: '^Save$' }))), { width: 120, height: 40 });
     assert.deepEqual(size(png(await ok('screenshot', { ...at, heading: 'Details' }))), { width: 310, height: 100 });
     assert.equal((await ok('computed_styles', { ...at, role: 'heading', name: '^Heading$', properties: ['font-size'] })).structuredContent.styles['font-size'], '32px');
     assert.equal((await ok('computed_styles', { ...at, heading: 'Details', properties: ['padding-left'] })).structuredContent.styles['padding-left'], '5px');
-    // named no way: computed_styles reads the body, as capture does
+    // named no way: computed_styles reads the body, as accessibility_tree does
     const body = (await ok('computed_styles', { ...at, properties: ['margin-top'] })).structuredContent;
     assert.deepEqual([body.of, body.styles['margin-top']], ['body', '0px']);
-    // capture takes the same names
-    assert.match((await ok('capture', { ...at, role: 'button', name: '^Cancel$' })).structuredContent.yaml, /Cancel/);
-    assert.match((await ok('capture', { ...at, heading: 'Details' })).structuredContent.yaml, /Text/);
+    // accessibility_tree takes the same names
+    assert.match((await ok('accessibility_tree', { ...at, role: 'button', name: '^Cancel$' })).structuredContent.yaml, /Cancel/);
+    assert.match((await ok('accessibility_tree', { ...at, heading: 'Details' })).structuredContent.yaml, /Text/);
 
     // an element has to be one element, and has to be named one way
     assert((await call('screenshot', { ...at, selector: 'button' })).isError);

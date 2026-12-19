@@ -197,21 +197,21 @@ export class BrowserState {
   async snapshot(run, tab, locator) {
     this.captures.delete(tab);
     const count = await locator.count();
-    if (count !== 1) throw new Error(`Capture must identify exactly one element; ${count} matched. Use a more specific selector.`);
+    if (count !== 1) throw new Error(`The accessibility tree is read of exactly one element; ${count} matched. Use a more specific selector.`);
     await locator.scrollIntoViewIfNeeded({ timeout: 10000 });
     const yaml = await locator.ariaSnapshot({ mode: 'ai' });
-    const captureId = id();
-    this.captures.set(tab, { captureId, refs: new Set([...yaml.matchAll(/\[ref=([^\]]+)\]/g)].map(m => m[1])) });
-    return { run, tab, captureId, yaml };
+    const treeId = id();
+    this.captures.set(tab, { treeId, refs: new Set([...yaml.matchAll(/\[ref=([^\]]+)\]/g)].map(m => m[1])) });
+    return { run, tab, treeId, yaml };
   }
-  async ref(run, tab, captureId, ref) {
+  async ref(run, tab, treeId, ref) {
     const capture = this.captures.get(tab);
-    if (!capture || capture.captureId !== captureId || !capture.refs.has(ref)) {
-      throw new Error('Stale or foreign ref/captureId. Capture this tab again before acting.');
+    if (!capture || capture.treeId !== treeId || !capture.refs.has(ref)) {
+      throw new Error('Stale or foreign ref/treeId. Read the accessibility tree of this tab again before acting.');
     }
     const page = await this.page(run, tab);
     const target = page.locator(`aria-ref=${ref}`);
-    if (await target.count() !== 1) throw new Error('Ref no longer identifies one element. Capture again.');
+    if (await target.count() !== 1) throw new Error('Ref no longer identifies one element. Read the accessibility tree again.');
     return target;
   }
   async disconnect() {
