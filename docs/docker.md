@@ -36,7 +36,8 @@ services:
     image: lscr.io/linuxserver/chromium
     shm_size: 1gb
     environment:
-      CHROME_CLI: --remote-debugging-port=9222 --remote-allow-origins=*
+      # SwiftShader: WebGL without a GPU (Figma, maps and canvas editors need it)
+      CHROME_CLI: --remote-debugging-port=9222 --remote-allow-origins=* --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist
   browser-mcp:
     image: ghcr.io/lowgular/browser-mcp:0.2.0
     network_mode: "service:browser"          # the browser's CDP on loopback

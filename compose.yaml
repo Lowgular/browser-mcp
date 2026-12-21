@@ -31,7 +31,11 @@ services:
     environment:
       PUID: "1000"
       PGID: "1000"
-      CHROME_CLI: --remote-debugging-port=9222 --remote-allow-origins=*
+      # The container has no GPU: the SwiftShader flags give WebGL in software, which sites such as Figma,
+      # maps and canvas editors need to load at all ("WebGL is not supported" otherwise).
+      CHROME_CLI: >-
+        --remote-debugging-port=9222 --remote-allow-origins=*
+        --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist
     ports:
       - "127.0.0.1:${BROWSER_SCREEN_PORT:-3023}:3000"                          # the browser's desktop
       - "127.0.0.1:${BROWSER_MCP_PORT:-9333}:${BROWSER_MCP_PORT:-9333}"        # the tools; the same number inside and out
